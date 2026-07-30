@@ -1,0 +1,22 @@
+name: te-r
+
+channels:
+  - conda-forge
+  - bioconda
+
+dependencies:
+  # ----- R base + CRAN -----
+  - r-base>=4.3
+  - r-here
+  - r-tidyverse
+  - r-data.table
+  - r-janitor
+
+  # ----- Bioconductor -----
+  - bioconductor-genomicranges
+  - bioconductor-biostrings
+  - bioconductor-rsamtools
+  - bioconductor-bsgenome.hsapiens.ucsc.hg38
+
+  - bedtools      # extraer FASTA por coordenadas (getfasta)
+  - samtools      # indexar el genoma (faidx)

@@ -1,0 +1,16 @@
+data/raw/
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# R
+.Rhistory
+.RData
+.Rproj.user/
+
+# Quarto render output
+notebook/*.html
+notebook/*_files/
+notebook/.quarto/
