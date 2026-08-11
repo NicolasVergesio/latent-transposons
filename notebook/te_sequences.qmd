@@ -1,19 +1,22 @@
 
 
 ```{r}
+
+here::here()
 library(tidyverse)
 library(data.table)
 library(GenomicRanges)
 library(Biostrings)
 library(janitor)
 library(Rsamtools)
+library(BSgenome.Hsapiens.UCSC.hg38)
+
 ```
 
 
 
-
-{r}
-dfam_hits <- fread("data/raw/hg38.nrph.hits.gz")
+```{r}
+dfam_hits <- fread(here("data/raw/hg38.nrph.hits.gz"))
 
 dfam_hits <- dfam_hits %>% clean_names()
 
@@ -25,34 +28,40 @@ chr <- paste0("chr", 1:22)
 chromosomes <- c(chr, "X")
 
 dfam_hits <- dfam_hits %>% filter(number_seq_name %in% chromosomes)
+```
 
 
 
-{r}
+```{r}
 
 set.seed(42)
 
 aluj_sample <- dfam_hits %>%
     filter(str_detect(family_name, "AluJ")) %>%
-    slice_sample(n = 1666) 
+    slice_sample(n = 1666) %>%
+    mutate(te_type = "AluJ")
 
 alus_sample <- dfam_hits %>%
     filter(str_detect(family_name, "AluS")) %>%
-    slice_sample(n = 1666) 
+    slice_sample(n = 1666) %>%
+    mutate(te_type = "AluS") 
 
 aluy_sample <- dfam_hits %>%
     filter(str_detect(family_name, "AluY")) %>%
-    slice_sample(n = 1666) 
+    slice_sample(n = 1666) %>%
+    mutate(te_type = "AluY")
 
 l1pa_sample <- dfam_hits %>%
     mutate(len_te = end_fix - start_fix) %>%
     filter(str_detect(family_name, "L1PA"), len_te > 500) %>%
     select(!len_te) %>%
-    slice_sample(n = 5000) 
+    slice_sample(n = 5000) %>%
+    mutate(te_type = "L1PA")
 
 dna_hat_sample <- dfam_hits %>%
     filter(str_detect(family_name, "hAT")) %>%
-    slice_sample(n = 5000) 
+    slice_sample(n = 5000) %>%
+    mutate(te_type = "DNA")
 
 
 hits_filter <- rbind(
@@ -63,28 +72,40 @@ hits_filter <- rbind(
     dna_hat_sample
 )
 
+hits_filter <- hits_filter %>% mutate(fasta_name = paste(row_number(), number_seq_name, te_type, kimura_div, sep = "|"))
+
 dim(hits_filter)
 
 hits_filter <- hits_filter[sample(nrow(hits_filter)), ]
 
 dim(hits_filter)
 
+```
 
 
-{r}
 
+```{r}
 hits_geno_ranges <- makeGRangesFromDataFrame(hits_filter, keep.extra.columns=TRUE, ignore.strand=FALSE, seqinfo=NULL, seqnames.field="number_seq_name", start.field="start_fix", end.field="end_fix", strand.field="strand", starts.in.df.are.0based=FALSE)
+```
 
 
 
+```{r}
+hg38_genome <- BSgenome.Hsapiens.UCSC.hg38
+
+all(seqlevels(hits_geno_ranges) %in% seqnames(hg38_genome))  
+
+te_sequences <- getSeq(hg38_genome, hits_geno_ranges)
+
+names(te_sequences) <- hits_filter$fasta_name
+```
 
 
-{r}
-hg38_fasta <- readDNAStringSet("data/raw/hg38.fa.gz")
 
+```{r}
+dir.create(here("data", "processed"))
 
-if (!file.exists(paste0(hg38_fasta, ".fai"))) {
-  indexFa(hg38_fasta)
-}
+writeXStringSet(te_sequences, filepath = here("data", "processed", "te_seq.fasta"), format = "fasta")
 
-fa_index <- FaFile(fasta_file)
+write_tsv(hits_filter, here("data", "processed", "te_hits_df.tsv"))
+```

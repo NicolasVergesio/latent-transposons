@@ -14,3 +14,6 @@ __pycache__/
 notebook/*.html
 notebook/*_files/
 notebook/.quarto/
+
+# Scratch notes (temporary, not part of the deliverable)
+notes.txt
