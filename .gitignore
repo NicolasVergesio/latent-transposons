@@ -15,5 +15,8 @@ notebook/*.html
 notebook/*_files/
 notebook/.quarto/
 
+# ...salvo el reporte final, que si se trackea para linkearlo desde el README
+!notebook/te_autoencoder.html
+
 # Scratch notes (temporary, not part of the deliverable)
 notes.txt

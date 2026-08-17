@@ -4,14 +4,14 @@ Autoencoder no supervisado entrenado sobre secuencias de ADN de transposones hum
 
 ## Preguntas de investigación
 
-1. **Estructura entre familias:** ¿separan Alu, LINE/L1, SVA y transposones DNA en el espacio latente sin usar labels?
-2. **Reloj evolutivo intra-Alu (principal):** ¿ordena el espacio latente a las copias de Alu por edad evolutiva (AluJ → AluS → AluY, de más viejo a más joven)? La divergencia de Kimura respecto al consenso se usa como proxy de edad; las subfamilias solo se usan para validar después de entrenar, nunca durante.
+1.  **Estructura entre familias:** ¿separan Alu, LINE/L1, SVA y transposones DNA en el espacio latente sin usar labels?
+2.  **Reloj evolutivo intra-Alu (principal):** ¿ordena el espacio latente a las copias de Alu por edad evolutiva (AluJ → AluS → AluY, de más viejo a más joven)? La divergencia de Kimura respecto al consenso se usa como proxy de edad; las subfamilias solo se usan para validar después de entrenar, nunca durante.
 
-Las etiquetas (familia, subfamilia, `kimura_div`) son **solo de validación** — nunca entran al modelo.
+Las etiquetas (familia, subfamilia, `kimura_div`) son solo de validación — nunca entran al modelo.
 
 ## Estructura del repo
 
-```
+```         
 data/
   raw/         genoma hg38 y hits de Dfam/RepeatMasker (no versionado, ver .gitignore)
   processed/   FASTA de secuencias + tabla de hits ya filtrados (te_seq.fasta, te_hits_df.tsv)
@@ -27,7 +27,7 @@ env-py.yml     entorno conda/micromamba para el notebook (Python + PyTorch)
 
 ## Cómo reproducir
 
-```bash
+``` bash
 # pipeline de datos (R) - genera data/processed/ a partir de data/raw/
 conda env create -f env-r.yml
 conda activate te-r
@@ -48,8 +48,4 @@ jupyter lab notebook/te_autoencoder.ipynb
 
 ## Ver el notebook
 
-El notebook completo (código, gráficos y conclusiones) está en [`notebook/te_autoencoder.ipynb`](notebook/te_autoencoder.ipynb). Abierto en GitHub tiene un botón de outline/índice (ícono de tabla de contenidos arriba del archivo) para saltar directo entre secciones.
-
-## Licencia
-
-GPL-3.0, ver [`LICENSE`](LICENSE).
+El notebook completo (código, gráficos y conclusiones) está en [`notebook/te_autoencoder.ipynb`](notebook/te_autoencoder.ipynb). También puede observarse como reporte en [`notebook/te_autoencoder.html`](notebook/te_autoencoder.html).

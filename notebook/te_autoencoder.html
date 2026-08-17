@@ -1,0 +1,1547 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.38">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>Autoencoder de secuencias de TEs</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="https://cdn.jsdelivr.net/npm/jquery@3.5.1/dist/jquery.min.js" integrity="sha384-ZvpUoO/+PpLXR1lu4jmpXWu80pZlYUAfxl5NsBMWOEPSjUn/6Z/hRTt8+pR6L4N2" crossorigin="anonymous"></script><script src="te_autoencoder_files/libs/clipboard/clipboard.min.js"></script>
+<script src="te_autoencoder_files/libs/quarto-html/quarto.js" type="module"></script>
+<script src="te_autoencoder_files/libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="te_autoencoder_files/libs/quarto-html/popper.min.js"></script>
+<script src="te_autoencoder_files/libs/quarto-html/tippy.umd.min.js"></script>
+<script src="te_autoencoder_files/libs/quarto-html/anchor.min.js"></script>
+<link href="te_autoencoder_files/libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="te_autoencoder_files/libs/quarto-html/quarto-syntax-highlighting-15634bcf2e68342d4ad2dfa704d543f6.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="te_autoencoder_files/libs/bootstrap/bootstrap.min.js"></script>
+<link href="te_autoencoder_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="te_autoencoder_files/libs/bootstrap/bootstrap-efbb37e9afcc02144ebbc7afd12a776f.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script src="https://cdn.jsdelivr.net/npm/requirejs@2.3.6/require.min.js" integrity="sha384-c9c+LnTbwQ3aujuU7ULEPVvgLs+Fn6fJUvIGTsuu1ZcCf11fiEubah0ttpca4ntM sha384-6V1/AdqZRWk1KAlWbKBlGhN7VG4iE/yAZcO6NZPMF8od0vukrvr0tg4qY6NSrItx" crossorigin="anonymous"></script>
+
+<script type="application/javascript">define('jquery', [],function() {return window.jQuery;})</script>
+
+
+</head>
+
+<body class="fullcontent quarto-light">
+
+<div id="quarto-content" class="page-columns page-rows-contents page-layout-article">
+
+<main class="content" id="quarto-document-content">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title">Autoencoder de secuencias de TEs</h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<p><strong>Objetivo :</strong> representar secuencias de transposones humanos (Alu, LINE/L1, DNA) sin usar las etiquetas de familia/subfamilia ni la divergencia de Kimura durante el entrenamiento, utilizando estas últimas solo para validar en la etapa final.</p>
+<p>Estructura de este notebook:</p>
+<ol type="1">
+<li><strong>Cargar y parsear el FASTA</strong>: leer las secuencias y su metadata (chr, tipo, kimura_div) desde el header.</li>
+<li><strong>Filtrado por largo de secuencia</strong>: sacar fragmentos demasiado cortos para tener una composición de k-mers confiable.</li>
+<li><strong>Representación por frecuencias de k-mers</strong>: convertir cada secuencia (largo variable) en un vector numérico de largo fijo.</li>
+<li><strong>Autoencoder denso en PyTorch</strong>.</li>
+</ol>
+<div id="e8156309" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:57:54.724714Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:57:54.724535Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:57:57.594945Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:57:57.593998Z&quot;}}" data-execution_count="1">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> pandas <span class="im">as</span> pd</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> torch</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> sklearn.model_selection <span class="im">import</span> train_test_split</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<section id="cargar-y-parsear-el-fasta" class="level2">
+<h2 class="anchored" data-anchor-id="cargar-y-parsear-el-fasta">1 - Cargar y parsear el FASTA</h2>
+<p>Parsear archivo fasta.</p>
+<p>El formato de los headers es <code>id|chrom|te_type|kimura_div</code>. Ejemplo <code>1909|chr17|AluS|5.72</code>.</p>
+<div id="e0150610" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:57:57.597229Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:57:57.596972Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:57:57.600791Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:57:57.600198Z&quot;}}">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Test para confirmar si el script es capaz de leer el fasta</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>DATA_DIR <span class="op">=</span> Path(<span class="st">".."</span>) <span class="op">/</span> <span class="st">"data"</span> <span class="op">/</span> <span class="st">"processed"</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>FASTA_PATH <span class="op">=</span> DATA_DIR <span class="op">/</span> <span class="st">"te_seq.fasta"</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(FASTA_PATH.resolve())</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"existe:"</span>, FASTA_PATH.exists())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>C:\Users\Nick\Desktop\Git_Repositorios\latent-transposons\data\processed\te_seq.fasta
+existe: True</code></pre>
+</div>
+</div>
+<div id="473c8ddf" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:57:57.602503Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:57:57.602350Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:57:57.610663Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:57:57.609955Z&quot;}}" data-execution_count="3">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> parse_fasta(path):</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Yield (header, seq) tuples from a FASTA file, joining wrapped sequence lines."""</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    header <span class="op">=</span> <span class="va">None</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    seq_chunks <span class="op">=</span> []</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">with</span> <span class="bu">open</span>(path) <span class="im">as</span> f:</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>        <span class="cf">for</span> line <span class="kw">in</span> f:</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>            line <span class="op">=</span> line.rstrip(<span class="st">"</span><span class="ch">\n</span><span class="st">"</span>)</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> line.startswith(<span class="st">"&gt;"</span>):</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>                <span class="cf">if</span> header <span class="kw">is</span> <span class="kw">not</span> <span class="va">None</span>:</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>                    <span class="cf">yield</span> header, <span class="st">""</span>.join(seq_chunks)</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>                header <span class="op">=</span> line[<span class="dv">1</span>:]</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>                seq_chunks <span class="op">=</span> []</span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>            <span class="cf">else</span>:</span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>                seq_chunks.append(line)</span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> header <span class="kw">is</span> <span class="kw">not</span> <span class="va">None</span>:</span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>        <span class="cf">yield</span> header, <span class="st">""</span>.join(seq_chunks)</span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a><span class="co"># Toy test: 2 records, one of them wrapped across multiple lines</span></span>
+<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a>toy_fasta <span class="op">=</span> <span class="st">"""&gt;1|chr1|AluJ|10.5</span></span>
+<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a><span class="st">ACGT</span></span>
+<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a><span class="st">ACGT</span></span>
+<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a><span class="st">&gt;2|chr2|AluY|1.2</span></span>
+<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a><span class="st">TTTTGGGG</span></span>
+<span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a><span class="st">"""</span></span>
+<span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a>toy_path <span class="op">=</span> Path(<span class="st">"toy_test.fasta"</span>)</span>
+<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a>toy_path.write_text(toy_fasta)</span>
+<span id="cb4-28"><a href="#cb4-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-29"><a href="#cb4-29" aria-hidden="true" tabindex="-1"></a>toy_records <span class="op">=</span> <span class="bu">list</span>(parse_fasta(toy_path))</span>
+<span id="cb4-30"><a href="#cb4-30" aria-hidden="true" tabindex="-1"></a>toy_path.unlink()  <span class="co"># cleanup</span></span>
+<span id="cb4-31"><a href="#cb4-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-32"><a href="#cb4-32" aria-hidden="true" tabindex="-1"></a>toy_records</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display" data-execution_count="3">
+<pre><code>[('1|chr1|AluJ|10.5', 'ACGTACGT'), ('2|chr2|AluY|1.2', 'TTTTGGGG')]</code></pre>
+</div>
+</div>
+<p><code>parse_fasta</code> recorre el archivo línea por línea, acumulando pedazos de secuencia en <code>seq_chunks</code> hasta encontrar el próximo <code>&gt;</code> — ahí “cierra” el registro anterior (junta los pedazos con <code>"".join(...)</code> y lo emite) y arranca uno nuevo. Usa <code>yield</code> en vez de <code>return</code>: es un <strong>generador</strong>, entrega un <code>(header, seq)</code> a la vez en vez de construir una lista de 14530 elementos en memoria de una — recién se materializan cuando los pedís con <code>list(...)</code>.</p>
+<p>El <code>if header is not None: yield ...</code> al final (fuera del loop) hace falta porque el último registro del archivo nunca ve un <code>&gt;</code> nuevo que lo cierre.</p>
+<p>El toy test arma un FASTA de 2 registros a mano, uno con la secuencia partida en 2 líneas, para comprobar que el “un-wrapping” (<code>ACGT</code> + <code>ACGT</code> → <code>ACGTACGT</code>) funciona antes de probar con todas las secuencias.</p>
+<section id="cargar-el-fasta-con-las-secuencias-y-aplicar-la-funcion" class="level3">
+<h3 class="anchored" data-anchor-id="cargar-el-fasta-con-las-secuencias-y-aplicar-la-funcion">Cargar el fasta con las secuencias y aplicar la funcion</h3>
+<div id="47698cc7" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:57:57.612665Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:57:57.612476Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:57:57.656594Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:57:57.655765Z&quot;}}" data-execution_count="4">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>records <span class="op">=</span> <span class="bu">list</span>(parse_fasta(FASTA_PATH))</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="bu">len</span>(records)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display" data-execution_count="4">
+<pre><code>14530</code></pre>
+</div>
+</div>
+<p>Armar el DataFrame: <code>header.split("|")</code> corta el string <code>"1909|chr17|AluS|5.72"</code> por el separador <code>|</code> y devuelve una lista de 4 substrings; la asignación múltiple <code>idx, chrom, te_type, kimura_div = ...</code> reparte esos 4 elementos en 4 variables. <code>float(kimura_div)</code> convierte el texto <code>"5.72"</code> a número..</p>
+<div id="0f4f54fa" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:57:57.658144Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:57:57.657953Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:57:57.687513Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:57:57.686682Z&quot;}}" data-execution_count="5">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>rows <span class="op">=</span> []</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> header, seq <span class="kw">in</span> records:</span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    idx, chrom, te_type, kimura_div <span class="op">=</span> header.split(<span class="st">"|"</span>)</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>    rows.append({</span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>        <span class="st">"id"</span>: idx,</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>        <span class="st">"chrom"</span>: chrom,</span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>        <span class="st">"te_type"</span>: te_type,</span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>        <span class="st">"kimura_div"</span>: <span class="bu">float</span>(kimura_div),</span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>        <span class="st">"seq"</span>: seq,</span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>    })</span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>te_df <span class="op">=</span> pd.DataFrame(rows)</span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a>te_df.head()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display" data-execution_count="5">
+<div>
+
+
+<table class="dataframe caption-top table table-sm table-striped small" data-border="1">
+<thead>
+<tr class="header">
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th">id</th>
+<th data-quarto-table-cell-role="th">chrom</th>
+<th data-quarto-table-cell-role="th">te_type</th>
+<th data-quarto-table-cell-role="th">kimura_div</th>
+<th data-quarto-table-cell-role="th">seq</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">0</th>
+<td>1909</td>
+<td>chr17</td>
+<td>AluS</td>
+<td>5.72</td>
+<td>GCTGGGCGCGGTGGCTCACGCCTGGAATCCCAATGCTTTGGGAGGC...</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">1</th>
+<td>398</td>
+<td>chr1</td>
+<td>AluJ</td>
+<td>11.33</td>
+<td>GGCTGGGTGCCATGGCTCATGCCTATAATCCCAGCACTTTGGGAGG...</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">2</th>
+<td>13257</td>
+<td>chr2</td>
+<td>DNA</td>
+<td>23.27</td>
+<td>AAGAACTTTCAAATAGTTAAAAAGGAAAATATATAGACAGTTAACA...</td>
+</tr>
+<tr class="even">
+<th data-quarto-table-cell-role="th">3</th>
+<td>13408</td>
+<td>chr7</td>
+<td>DNA</td>
+<td>35.63</td>
+<td>TGGGGTCCAACGGGTCTTTGGAGGAGCTCAGAGCAGCTGCAAGCCC...</td>
+</tr>
+<tr class="odd">
+<th data-quarto-table-cell-role="th">4</th>
+<td>7702</td>
+<td>chr6</td>
+<td>L1PA</td>
+<td>4.80</td>
+<td>CTAATATCCAGAATCTACAAAGAATATAAACAAATGTACAAGAAAA...</td>
+</tr>
+</tbody>
+</table>
+
+</div>
+</div>
+</div>
+</section>
+</section>
+<section id="exploración-y-filtrado-por-largo-de-secuencia" class="level2">
+<h2 class="anchored" data-anchor-id="exploración-y-filtrado-por-largo-de-secuencia">2 - Exploración y filtrado por largo de secuencia</h2>
+<p>Ver cómo se distribuyen los conteos por te_type y el largo de secuencia, para decidir un filtro informado (no un número arbitrario).</p>
+<div id="f9a99f5f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:57:57.689017Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:57:57.688871Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:57:57.697994Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:57:57.697567Z&quot;}}" data-execution_count="6">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(te_df[<span class="st">"te_type"</span>].value_counts())</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>()</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(te_df[<span class="st">"seq"</span>].<span class="bu">str</span>.<span class="bu">len</span>().describe())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>te_type
+L1PA    5000
+DNA     4532
+AluS    1666
+AluJ    1666
+AluY    1666
+Name: count, dtype: int64
+
+count    14530.000000
+mean       497.432553
+std        374.215478
+min         38.000000
+25%        263.000000
+50%        309.000000
+75%        816.750000
+max       3038.000000
+Name: seq, dtype: float64</code></pre>
+</div>
+</div>
+<p>Hay secuencias de largos muy dispares. Se observa un minimo de 38 nucleótidos vs un máximo de 3038.</p>
+<div id="d321e408" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:57:57.699803Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:57:57.699634Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:57:57.716234Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:57:57.715600Z&quot;}}" data-execution_count="7">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>seq_len <span class="op">=</span> te_df[<span class="st">"seq"</span>].<span class="bu">str</span>.<span class="bu">len</span>()</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(seq_len.groupby(te_df[<span class="st">"te_type"</span>]).describe())</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>()</span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> thresh <span class="kw">in</span> [<span class="dv">50</span>, <span class="dv">100</span>, <span class="dv">150</span>, <span class="dv">200</span>]:</span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>    n_below <span class="op">=</span> (seq_len <span class="op">&lt;</span> thresh).<span class="bu">sum</span>()</span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"&lt; </span><span class="sc">{</span>thresh<span class="sc">}</span><span class="ss">bp: </span><span class="sc">{</span>n_below<span class="sc">}</span><span class="ss"> secuencias (</span><span class="sc">{</span>n_below <span class="op">/</span> <span class="bu">len</span>(te_df)<span class="sc">:.1%}</span><span class="ss">)"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>          count        mean         std    min     25%    50%     75%     max
+te_type                                                                      
+AluJ     1666.0  255.669268   67.428230   48.0  208.25  289.0  304.00   413.0
+AluS     1666.0  281.019808   52.400527   40.0  288.25  301.0  307.00   344.0
+AluY     1666.0  286.022809   50.967782   38.0  293.00  303.0  308.00   360.0
+DNA      4532.0  299.827229  226.163033   38.0  159.00  238.0  347.25  2598.0
+L1PA     5000.0  899.648000  331.894541  502.0  748.00  891.0  900.00  3038.0
+
+&lt; 50bp: 15 secuencias (0.1%)
+&lt; 100bp: 449 secuencias (3.1%)
+&lt; 150bp: 1363 secuencias (9.4%)
+&lt; 200bp: 2432 secuencias (16.7%)</code></pre>
+</div>
+</div>
+<div id="be4b9ea3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:57:57.718035Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:57:57.717888Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:57:57.724590Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:57:57.723866Z&quot;}}" data-execution_count="8">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> thresh <span class="kw">in</span> [<span class="dv">100</span>, <span class="dv">150</span>, <span class="dv">200</span>]:</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"--- &lt; </span><span class="sc">{</span>thresh<span class="sc">}</span><span class="ss">bp, por te_type ---"</span>)</span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(te_df.loc[seq_len <span class="op">&lt;</span> thresh, <span class="st">"te_type"</span>].value_counts())</span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>--- &lt; 100bp, por te_type ---
+te_type
+DNA     347
+AluY     46
+AluJ     31
+AluS     25
+Name: count, dtype: int64
+
+--- &lt; 150bp, por te_type ---
+te_type
+DNA     982
+AluJ    206
+AluS     96
+AluY     79
+Name: count, dtype: int64
+
+--- &lt; 200bp, por te_type ---
+te_type
+DNA     1736
+AluJ     397
+AluS     176
+AluY     123
+Name: count, dtype: int64
+</code></pre>
+</div>
+</div>
+<p><strong>Decisión:</strong> Filtrar con un mínimo de 100bp. Los DNA transposons (hAT) tienen un rango de tamaño biológicamente amplio. También en el caso de un transposon tipo Alu una longitud &lt;100bp es sospechosa (un Alu completo funcional es ~300bp), probablemente es un hit parcial de Dfam. Con 100bp de corte se pierde solo 449 secuencias (3.1%) sin vaciar ninguna categoría.</p>
+<div id="e2cb5b60" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:57:57.726534Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:57:57.726362Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:57:57.737841Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:57:57.737029Z&quot;}}" data-execution_count="9">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>MIN_LEN <span class="op">=</span> <span class="dv">100</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>n_before <span class="op">=</span> <span class="bu">len</span>(te_df)</span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>te_df <span class="op">=</span> te_df.loc[te_df[<span class="st">"seq"</span>].<span class="bu">str</span>.<span class="bu">len</span>() <span class="op">&gt;=</span> MIN_LEN].reset_index(drop<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>n_after <span class="op">=</span> <span class="bu">len</span>(te_df)</span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span>n_before<span class="sc">}</span><span class="ss"> -&gt; </span><span class="sc">{</span>n_after<span class="sc">}</span><span class="ss"> secuencias (descartadas </span><span class="sc">{</span>n_before <span class="op">-</span> n_after<span class="sc">}</span><span class="ss">)"</span>)</span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>()</span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(te_df[<span class="st">"te_type"</span>].value_counts())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>14530 -&gt; 14081 secuencias (descartadas 449)
+
+te_type
+L1PA    5000
+DNA     4185
+AluS    1641
+AluJ    1635
+AluY    1620
+Name: count, dtype: int64</code></pre>
+</div>
+</div>
+<div id="34724c49" class="cell" data-execution_count="10">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a>te_type_macro <span class="op">=</span> te_df[<span class="st">"te_type"</span>].replace(</span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>    {<span class="st">"AluJ"</span>: <span class="st">"Alu"</span>, <span class="st">"AluS"</span>: <span class="st">"Alu"</span>, <span class="st">"AluY"</span>: <span class="st">"Alu"</span>}</span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(te_type_macro.value_counts())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>te_type
+L1PA    5000
+Alu     4896
+DNA     4185
+Name: count, dtype: int64</code></pre>
+</div>
+</div>
+<p>Se descartan 449 secuencias (~3% del dataset)</p>
+</section>
+<section id="representar-las-secuencias-como-frecuencias-de-k-mers" class="level2">
+<h2 class="anchored" data-anchor-id="representar-las-secuencias-como-frecuencias-de-k-mers">3 - representar las secuencias como frecuencias de k-mers</h2>
+<p>Dado que las secuencias entre los tipos de transposones difieren entre ellas. Como primera opción se utiliza una estrategia basada en k-mers</p>
+<div id="d94efd9a" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:57:57.739623Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:57:57.739452Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:57:57.819453Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:57:57.818736Z&quot;}}" data-execution_count="11">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Chequeo: ¿aparecen caracteres fuera de A/C/G/T?</span></span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>all_chars <span class="op">=</span> <span class="bu">set</span>(<span class="st">""</span>.join(te_df[<span class="st">"seq"</span>]))</span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(all_chars)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>{'G', 'A', 'T', 'C'}</code></pre>
+</div>
+</div>
+<section id="armar-el-vocabulario-de-k-mers" class="level3">
+<h3 class="anchored" data-anchor-id="armar-el-vocabulario-de-k-mers">Armar el vocabulario de k-mers</h3>
+<p>Con alfabeto <code>{A,C,G,T}</code> y <code>k=4</code>, hay <code>4^4 = 256</code> 4-mers posibles (cada una de las 4 posiciones puede ser cualquiera de las 4 bases, independientemente).</p>
+<p><strong>Asegurarse de que las posiciones sean fijas</strong> Al comparar vectores de 14081 secuencias distintas, las posición tiene que significar <em>siempre</em> el mismo 4-mer en todas, si no, no se pueden comparar entre sí.</p>
+<div id="5f91ecad" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:57:57.821108Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:57:57.820957Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:57:57.824833Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:57:57.824155Z&quot;}}" data-execution_count="12">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> itertools <span class="im">import</span> product</span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>K <span class="op">=</span> <span class="dv">4</span></span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a>kmers <span class="op">=</span> [<span class="st">""</span>.join(p) <span class="cf">for</span> p <span class="kw">in</span> product(<span class="st">"ACGT"</span>, repeat<span class="op">=</span>K)]</span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>kmer_to_idx <span class="op">=</span> {kmer: i <span class="cf">for</span> i, kmer <span class="kw">in</span> <span class="bu">enumerate</span>(kmers)}</span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">len</span>(kmers))</span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(kmers[:<span class="dv">5</span>])</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>256
+['AAAA', 'AAAC', 'AAAG', 'AAAT', 'AACA']</code></pre>
+</div>
+</div>
+</section>
+<section id="contar-k-mers-en-una-secuencia" class="level3">
+<h3 class="anchored" data-anchor-id="contar-k-mers-en-una-secuencia">Contar k-mers en una secuencia</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> i <span class="kw">in</span> <span class="bu">range</span>(<span class="bu">len</span>(seq) <span class="op">-</span> k <span class="op">+</span> <span class="dv">1</span>):</span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>    counts[kmer_to_idx[seq[i:i <span class="op">+</span> k]]] <span class="op">+=</span> <span class="dv">1</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Desliza la ventana: en la posición <code>i</code>, toma el substring <code>seq[i:i+k]</code> (los k caracteres arrancando en <code>i</code>), busca su índice fijo en <code>kmer_to_idx</code>, y suma 1 en esa posición del array <code>counts</code>. <code>range(len(seq) - k + 1)</code> son las posiciones de arranque válidas — una secuencia de largo <code>L</code> tiene <code>L - k + 1</code> ventanas de tamaño k (por eso <code>"ACGTACGT"</code>, largo 8, con k=4, da <code>8-4+1=5</code> ventanas).</p>
+<p>El toy test usa <code>"ACGTACGT"</code> (5 ventanas: <code>ACGT, CGTA, GTAC, TACG, ACGT</code>, donde <code>ACGT</code> se repite 2 veces) para verificar a mano que el conteo da lo esperado antes de aplicarlo a datos reales donde no se puede chequear a ojo.</p>
+<div id="49762a5f" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:57:57.826541Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:57:57.826374Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:57:57.832049Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:57:57.831301Z&quot;}}" data-execution_count="13">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb24"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> count_kmers(seq, k, kmer_to_idx):</span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a>    counts <span class="op">=</span> np.zeros(<span class="bu">len</span>(kmer_to_idx), dtype<span class="op">=</span>np.float64)</span>
+<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> i <span class="kw">in</span> <span class="bu">range</span>(<span class="bu">len</span>(seq) <span class="op">-</span> k <span class="op">+</span> <span class="dv">1</span>):</span>
+<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a>        seq_extract <span class="op">=</span> seq[i:i <span class="op">+</span> k]</span>
+<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a>        position_extract <span class="op">=</span> kmer_to_idx[seq_extract]</span>
+<span id="cb24-6"><a href="#cb24-6" aria-hidden="true" tabindex="-1"></a>        counts[position_extract] <span class="op">+=</span> <span class="dv">1</span></span>
+<span id="cb24-7"><a href="#cb24-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> counts</span>
+<span id="cb24-8"><a href="#cb24-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-9"><a href="#cb24-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-10"><a href="#cb24-10" aria-hidden="true" tabindex="-1"></a><span class="co"># Toy test: ventanas solapadas a mano</span></span>
+<span id="cb24-11"><a href="#cb24-11" aria-hidden="true" tabindex="-1"></a>toy_seq <span class="op">=</span> <span class="st">"ACGTACGT"</span></span>
+<span id="cb24-12"><a href="#cb24-12" aria-hidden="true" tabindex="-1"></a>toy_counts <span class="op">=</span> count_kmers(toy_seq, K, kmer_to_idx)</span>
+<span id="cb24-13"><a href="#cb24-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-14"><a href="#cb24-14" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> kmer <span class="kw">in</span> [<span class="st">"ACGT"</span>, <span class="st">"CGTA"</span>, <span class="st">"GTAC"</span>, <span class="st">"TACG"</span>]:</span>
+<span id="cb24-15"><a href="#cb24-15" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(kmer, toy_counts[kmer_to_idx[kmer]])</span>
+<span id="cb24-16"><a href="#cb24-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-17"><a href="#cb24-17" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"total ventanas contadas:"</span>, toy_counts.<span class="bu">sum</span>(), <span class="st">"(esperado:"</span>, <span class="bu">len</span>(toy_seq) <span class="op">-</span> K <span class="op">+</span> <span class="dv">1</span>, <span class="st">")"</span>)</span>
+<span id="cb24-18"><a href="#cb24-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-19"><a href="#cb24-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-20"><a href="#cb24-20" aria-hidden="true" tabindex="-1"></a><span class="co">'''</span></span>
+<span id="cb24-21"><a href="#cb24-21" aria-hidden="true" tabindex="-1"></a><span class="al">###</span><span class="co"> Normalizar a frecuencia</span></span>
+<span id="cb24-22"><a href="#cb24-22" aria-hidden="true" tabindex="-1"></a><span class="co">counts / counts.sum() divide cada conteo por el total de ventanas. </span></span>
+<span id="cb24-23"><a href="#cb24-23" aria-hidden="true" tabindex="-1"></a><span class="co">Así una secuencia de 3000bp y una de 100bp dan vectores comparables: cada uno suma 1 (una distribución de proporciones), en vez de conteos crudos donde la secuencia más larga tendría números más grandes solo por ser más larga.</span></span>
+<span id="cb24-24"><a href="#cb24-24" aria-hidden="true" tabindex="-1"></a><span class="co">El toy test confirma que `ACGT` (2 de 5 ventanas) da frecuencia `0.4`, y que el vector completo suma `1.0`.</span></span>
+<span id="cb24-25"><a href="#cb24-25" aria-hidden="true" tabindex="-1"></a><span class="co">'''</span></span>
+<span id="cb24-26"><a href="#cb24-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-27"><a href="#cb24-27" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> kmer_frequencies(seq, k, kmer_to_idx):</span>
+<span id="cb24-28"><a href="#cb24-28" aria-hidden="true" tabindex="-1"></a>    counts <span class="op">=</span> count_kmers(seq, k, kmer_to_idx)</span>
+<span id="cb24-29"><a href="#cb24-29" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> counts <span class="op">/</span> counts.<span class="bu">sum</span>()</span>
+<span id="cb24-30"><a href="#cb24-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-31"><a href="#cb24-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-32"><a href="#cb24-32" aria-hidden="true" tabindex="-1"></a><span class="co"># Toy test: la misma secuencia de antes, ahora como frecuencias</span></span>
+<span id="cb24-33"><a href="#cb24-33" aria-hidden="true" tabindex="-1"></a>toy_freqs <span class="op">=</span> kmer_frequencies(toy_seq, K, kmer_to_idx)</span>
+<span id="cb24-34"><a href="#cb24-34" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"suma:"</span>, toy_freqs.<span class="bu">sum</span>(), <span class="st">"(esperado: 1.0)"</span>)</span>
+<span id="cb24-35"><a href="#cb24-35" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"ACGT:"</span>, toy_freqs[kmer_to_idx[<span class="st">"ACGT"</span>]], <span class="st">"(esperado:"</span>, <span class="dv">2</span> <span class="op">/</span> <span class="dv">5</span>, <span class="st">")"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>ACGT 2.0
+CGTA 1.0
+GTAC 1.0
+TACG 1.0
+total ventanas contadas: 5.0 (esperado: 5 )
+suma: 1.0 (esperado: 1.0)
+ACGT: 0.4 (esperado: 0.4 )</code></pre>
+</div>
+</div>
+</section>
+<section id="aplicar-a-las-14081-secuencias-reales" class="level3">
+<h3 class="anchored" data-anchor-id="aplicar-a-las-14081-secuencias-reales">Aplicar a las 14081 secuencias reales</h3>
+<p>Por cada secuencia de la columna <code>seq</code>, se calcula su vector de 256 frecuencias (list comprehension), y <code>np.stack</code> apila esa lista de 14081 vectores en una matriz <code>(14081, 256)</code> La matriz <code>X</code> es el input final del autoencoder.</p>
+<div id="2ffa9335" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:57:57.834006Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:57:57.833834Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:57:59.960468Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:57:59.959719Z&quot;}}" data-execution_count="14">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb26"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Recorrer las secuencias e ir armando el vector de cada una para luego armar la matriz. </span></span>
+<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a>X <span class="op">=</span> np.stack([kmer_frequencies(seq, K, kmer_to_idx) <span class="cf">for</span> seq <span class="kw">in</span> te_df[<span class="st">"seq"</span>]])</span>
+<span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(X.shape, <span class="st">"(esperado:"</span>, (<span class="bu">len</span>(te_df), <span class="bu">len</span>(kmers)), <span class="st">")"</span>)</span>
+<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"row sums (min/max):"</span>, X.<span class="bu">sum</span>(axis<span class="op">=</span><span class="dv">1</span>).<span class="bu">min</span>(), X.<span class="bu">sum</span>(axis<span class="op">=</span><span class="dv">1</span>).<span class="bu">max</span>())</span>
+<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"NaNs:"</span>, np.isnan(X).<span class="bu">sum</span>())</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>(14081, 256) (esperado: (14081, 256) )
+row sums (min/max): 0.9999999999999997 1.0000000000000004
+NaNs: 0</code></pre>
+</div>
+</div>
+</section>
+</section>
+<section id="separar-train-val" class="level2">
+<h2 class="anchored" data-anchor-id="separar-train-val">4 - separar train / val</h2>
+<p>Se parte de <code>X</code> (la matriz de k-mers, lo que ve el modelo) y <code>te_df</code> (la metadata: <code>te_type</code>, <code>kimura_div</code>, etc., solo para validar después) <strong>a la vez</strong>, pasándole ambos a <code>train_test_split</code>. Se utiliza el mismo split de índices para los dos, y la fila <code>i</code> de <code>X_train</code> sigue correspondiéndose con la fila <code>i</code> de <code>df_train</code>.</p>
+<p><code>test_size=0.15</code> deja 15% para validación. <code>random_state=42</code> fija la semilla para que el split sea reproducible.</p>
+<div id="65bca642" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:57:59.962323Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:57:59.962155Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:58:00.022273Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:58:00.021645Z&quot;}}" data-execution_count="15">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb28"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a>X_train, X_val, df_train, df_val <span class="op">=</span> train_test_split(</span>
+<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a>    X, te_df, test_size<span class="op">=</span><span class="fl">0.15</span>, stratify<span class="op">=</span>te_df[<span class="st">"te_type"</span>], random_state<span class="op">=</span><span class="dv">42</span></span>
+<span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"X_train:"</span>, X_train.shape, <span class="st">" X_val:"</span>, X_val.shape)</span>
+<span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>()</span>
+<span id="cb28-7"><a href="#cb28-7" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"proporciones train:"</span>)</span>
+<span id="cb28-8"><a href="#cb28-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(df_train[<span class="st">"te_type"</span>].value_counts(normalize<span class="op">=</span><span class="va">True</span>))</span>
+<span id="cb28-9"><a href="#cb28-9" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>()</span>
+<span id="cb28-10"><a href="#cb28-10" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"proporciones val:"</span>)</span>
+<span id="cb28-11"><a href="#cb28-11" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(df_val[<span class="st">"te_type"</span>].value_counts(normalize<span class="op">=</span><span class="va">True</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>X_train: (11968, 256)  X_val: (2113, 256)
+
+proporciones train:
+te_type
+L1PA    0.355114
+DNA     0.297209
+AluS    0.116561
+AluJ    0.116059
+AluY    0.115057
+Name: proportion, dtype: float64
+
+proporciones val:
+te_type
+L1PA    0.354946
+DNA     0.297208
+AluS    0.116422
+AluJ    0.116422
+AluY    0.115002
+Name: proportion, dtype: float64</code></pre>
+</div>
+</div>
+<div id="3cb20766" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:58:00.023736Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:58:00.023565Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:58:00.027195Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:58:00.026530Z&quot;}}" data-execution_count="16">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb30"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a>X_train</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display" data-execution_count="16">
+<pre><code>array([[0.0397351 , 0.01655629, 0.        , ..., 0.        , 0.00662252,
+        0.        ],
+       [0.05333333, 0.00666667, 0.00666667, ..., 0.        , 0.00333333,
+        0.        ],
+       [0.01931034, 0.00965517, 0.01241379, ..., 0.        , 0.00275862,
+        0.00275862],
+       ...,
+       [0.0781759 , 0.00325733, 0.        , ..., 0.        , 0.00325733,
+        0.        ],
+       [0.03793103, 0.00344828, 0.00344828, ..., 0.        , 0.00689655,
+        0.        ],
+       [0.04147982, 0.01569507, 0.01345291, ..., 0.00112108, 0.0044843 ,
+        0.00112108]], shape=(11968, 256))</code></pre>
+</div>
+</div>
+</section>
+<section id="pasar-a-tensores-de-pytorch" class="level2">
+<h2 class="anchored" data-anchor-id="pasar-a-tensores-de-pytorch">5 - pasar a tensores de PyTorch</h2>
+<div id="d27355b9" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:58:00.029476Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:58:00.029291Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:58:00.037955Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:58:00.037310Z&quot;}}" data-execution_count="17">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb32"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a>X_train_t <span class="op">=</span> torch.tensor(X_train, dtype<span class="op">=</span>torch.float32)</span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a>X_val_t <span class="op">=</span> torch.tensor(X_val, dtype<span class="op">=</span>torch.float32)</span>
+<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-4"><a href="#cb32-4" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(X_train_t.shape, X_train_t.dtype)</span>
+<span id="cb32-5"><a href="#cb32-5" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(X_val_t.shape, X_val_t.dtype)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>torch.Size([11968, 256]) torch.float32
+torch.Size([2113, 256]) torch.float32</code></pre>
+</div>
+</div>
+</section>
+<section id="la-clase-del-autoencoder" class="level2">
+<h2 class="anchored" data-anchor-id="la-clase-del-autoencoder">6 - la clase del autoencoder</h2>
+<p><code>256 → 64 → 2</code> en el encoder, <code>2 → 64 → 256</code> en el decoder, con ReLU entre capas. <code>forward</code> devuelve la reconstrucción (para calcular el loss) <strong>y</strong> <code>z</code> (el vector latente de 2 dimensiones, para el gráfico posterior).</p>
+<div id="770bfd4d" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:58:00.039858Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:58:00.039684Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:58:00.049627Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:58:00.048883Z&quot;}}" data-execution_count="18">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb34"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> torch.nn <span class="im">as</span> nn</span>
+<span id="cb34-2"><a href="#cb34-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-3"><a href="#cb34-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-4"><a href="#cb34-4" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Autoencoder(nn.Module):</span>
+<span id="cb34-5"><a href="#cb34-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, input_dim, latent_dim):</span>
+<span id="cb34-6"><a href="#cb34-6" aria-hidden="true" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">__init__</span>()</span>
+<span id="cb34-7"><a href="#cb34-7" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.encoder <span class="op">=</span> nn.Sequential(</span>
+<span id="cb34-8"><a href="#cb34-8" aria-hidden="true" tabindex="-1"></a>            nn.Linear(input_dim, <span class="dv">64</span>),</span>
+<span id="cb34-9"><a href="#cb34-9" aria-hidden="true" tabindex="-1"></a>            nn.ReLU(),</span>
+<span id="cb34-10"><a href="#cb34-10" aria-hidden="true" tabindex="-1"></a>            nn.Linear(<span class="dv">64</span>, latent_dim),</span>
+<span id="cb34-11"><a href="#cb34-11" aria-hidden="true" tabindex="-1"></a>        )</span>
+<span id="cb34-12"><a href="#cb34-12" aria-hidden="true" tabindex="-1"></a>        <span class="va">self</span>.decoder <span class="op">=</span> nn.Sequential(</span>
+<span id="cb34-13"><a href="#cb34-13" aria-hidden="true" tabindex="-1"></a>            nn.Linear(latent_dim, <span class="dv">64</span>),</span>
+<span id="cb34-14"><a href="#cb34-14" aria-hidden="true" tabindex="-1"></a>            nn.ReLU(),</span>
+<span id="cb34-15"><a href="#cb34-15" aria-hidden="true" tabindex="-1"></a>            nn.Linear(<span class="dv">64</span>, input_dim),</span>
+<span id="cb34-16"><a href="#cb34-16" aria-hidden="true" tabindex="-1"></a>        )</span>
+<span id="cb34-17"><a href="#cb34-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-18"><a href="#cb34-18" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> forward(<span class="va">self</span>, x):</span>
+<span id="cb34-19"><a href="#cb34-19" aria-hidden="true" tabindex="-1"></a>        z <span class="op">=</span> <span class="va">self</span>.encoder(x)</span>
+<span id="cb34-20"><a href="#cb34-20" aria-hidden="true" tabindex="-1"></a>        x_hat <span class="op">=</span> <span class="va">self</span>.decoder(z)</span>
+<span id="cb34-21"><a href="#cb34-21" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> x_hat, z</span>
+<span id="cb34-22"><a href="#cb34-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-23"><a href="#cb34-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-24"><a href="#cb34-24" aria-hidden="true" tabindex="-1"></a><span class="co"># Seed para que la inicialización de pesos (y por lo tanto el resultado) sea reproducible</span></span>
+<span id="cb34-25"><a href="#cb34-25" aria-hidden="true" tabindex="-1"></a>torch.manual_seed(<span class="dv">42</span>)</span>
+<span id="cb34-26"><a href="#cb34-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-27"><a href="#cb34-27" aria-hidden="true" tabindex="-1"></a><span class="co"># Shape check con un pedacito real de datos (no hace falta un toy tensor random acá)</span></span>
+<span id="cb34-28"><a href="#cb34-28" aria-hidden="true" tabindex="-1"></a>model <span class="op">=</span> Autoencoder(input_dim<span class="op">=</span><span class="dv">256</span>, latent_dim<span class="op">=</span><span class="dv">2</span>)</span>
+<span id="cb34-29"><a href="#cb34-29" aria-hidden="true" tabindex="-1"></a>x_hat, z <span class="op">=</span> model(X_train_t[:<span class="dv">5</span>])</span>
+<span id="cb34-30"><a href="#cb34-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-31"><a href="#cb34-31" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"x_hat:"</span>, x_hat.shape, <span class="st">"(esperado: (5, 256))"</span>)</span>
+<span id="cb34-32"><a href="#cb34-32" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"z:    "</span>, z.shape, <span class="st">"(esperado: (5, 2))"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>x_hat: torch.Size([5, 256]) (esperado: (5, 256))
+z:     torch.Size([5, 2]) (esperado: (5, 2))</code></pre>
+</div>
+</div>
+</section>
+<section id="training-loop-full-batch" class="level2">
+<h2 class="anchored" data-anchor-id="training-loop-full-batch">7 - training loop (full-batch)</h2>
+<p><code>model.train()</code> / <code>model.eval()</code> son un interruptor de modo (se dejan aqui solo para mantener una buena práctica, aunque no sean necesarios). Por época: <code>zero_grad</code> → forward sobre train → loss → <code>backward</code> → <code>step</code>; después se mide el loss en val con <code>no_grad</code> (sin tocar pesos).</p>
+<div id="f5d9c8c5" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:58:00.051071Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:58:00.050912Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:58:09.154191Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:58:09.153532Z&quot;}}" data-execution_count="19">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb36"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a>criterion <span class="op">=</span> nn.MSELoss()</span>
+<span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a>optimizer <span class="op">=</span> torch.optim.Adam(model.parameters(), lr<span class="op">=</span><span class="fl">1e-3</span>)</span>
+<span id="cb36-3"><a href="#cb36-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb36-4"><a href="#cb36-4" aria-hidden="true" tabindex="-1"></a>N_EPOCHS <span class="op">=</span> <span class="dv">200</span></span>
+<span id="cb36-5"><a href="#cb36-5" aria-hidden="true" tabindex="-1"></a>train_losses <span class="op">=</span> []</span>
+<span id="cb36-6"><a href="#cb36-6" aria-hidden="true" tabindex="-1"></a>val_losses <span class="op">=</span> []</span>
+<span id="cb36-7"><a href="#cb36-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb36-8"><a href="#cb36-8" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> epoch <span class="kw">in</span> <span class="bu">range</span>(N_EPOCHS):</span>
+<span id="cb36-9"><a href="#cb36-9" aria-hidden="true" tabindex="-1"></a>    model.train()</span>
+<span id="cb36-10"><a href="#cb36-10" aria-hidden="true" tabindex="-1"></a>    optimizer.zero_grad()</span>
+<span id="cb36-11"><a href="#cb36-11" aria-hidden="true" tabindex="-1"></a>    X_hat_train, _ <span class="op">=</span> model(X_train_t)</span>
+<span id="cb36-12"><a href="#cb36-12" aria-hidden="true" tabindex="-1"></a>    loss <span class="op">=</span> criterion(X_hat_train, X_train_t)</span>
+<span id="cb36-13"><a href="#cb36-13" aria-hidden="true" tabindex="-1"></a>    loss.backward()</span>
+<span id="cb36-14"><a href="#cb36-14" aria-hidden="true" tabindex="-1"></a>    optimizer.step()</span>
+<span id="cb36-15"><a href="#cb36-15" aria-hidden="true" tabindex="-1"></a>    train_losses.append(loss.item())</span>
+<span id="cb36-16"><a href="#cb36-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb36-17"><a href="#cb36-17" aria-hidden="true" tabindex="-1"></a>    model.<span class="bu">eval</span>()</span>
+<span id="cb36-18"><a href="#cb36-18" aria-hidden="true" tabindex="-1"></a>    <span class="cf">with</span> torch.no_grad():</span>
+<span id="cb36-19"><a href="#cb36-19" aria-hidden="true" tabindex="-1"></a>        X_hat_val, _ <span class="op">=</span> model(X_val_t)</span>
+<span id="cb36-20"><a href="#cb36-20" aria-hidden="true" tabindex="-1"></a>        val_loss <span class="op">=</span> criterion(X_hat_val, X_val_t)</span>
+<span id="cb36-21"><a href="#cb36-21" aria-hidden="true" tabindex="-1"></a>    val_losses.append(val_loss.item())</span>
+<span id="cb36-22"><a href="#cb36-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb36-23"><a href="#cb36-23" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (epoch <span class="op">+</span> <span class="dv">1</span>) <span class="op">%</span> <span class="dv">20</span> <span class="op">==</span> <span class="dv">0</span>:</span>
+<span id="cb36-24"><a href="#cb36-24" aria-hidden="true" tabindex="-1"></a>        <span class="bu">print</span>(<span class="ss">f"epoch </span><span class="sc">{</span>epoch <span class="op">+</span> <span class="dv">1</span><span class="sc">:4d}</span><span class="ss"> | train loss </span><span class="sc">{</span>loss<span class="sc">.</span>item()<span class="sc">:.6f}</span><span class="ss"> | val loss </span><span class="sc">{</span>val_loss<span class="sc">.</span>item()<span class="sc">:.6f}</span><span class="ss">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>epoch   20 | train loss 0.002404 | val loss 0.002140
+epoch   40 | train loss 0.000307 | val loss 0.000277
+epoch   60 | train loss 0.000049 | val loss 0.000046
+epoch   80 | train loss 0.000020 | val loss 0.000020
+epoch  100 | train loss 0.000017 | val loss 0.000017
+epoch  120 | train loss 0.000017 | val loss 0.000017
+epoch  140 | train loss 0.000017 | val loss 0.000017
+epoch  160 | train loss 0.000017 | val loss 0.000017
+epoch  180 | train loss 0.000017 | val loss 0.000017
+epoch  200 | train loss 0.000017 | val loss 0.000017</code></pre>
+</div>
+</div>
+</section>
+<section id="curva-de-loss" class="level2">
+<h2 class="anchored" data-anchor-id="curva-de-loss">8 - curva de loss</h2>
+<div id="2e89e807" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:58:09.155854Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:58:09.155615Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:58:09.597497Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:58:09.596705Z&quot;}}" data-execution_count="20">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb38"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> matplotlib.pyplot <span class="im">as</span> plt</span>
+<span id="cb38-2"><a href="#cb38-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-3"><a href="#cb38-3" aria-hidden="true" tabindex="-1"></a>plt.plot(train_losses, label<span class="op">=</span><span class="st">"train"</span>)</span>
+<span id="cb38-4"><a href="#cb38-4" aria-hidden="true" tabindex="-1"></a>plt.plot(val_losses, label<span class="op">=</span><span class="st">"val"</span>)</span>
+<span id="cb38-5"><a href="#cb38-5" aria-hidden="true" tabindex="-1"></a>plt.xlabel(<span class="st">"epoch"</span>)</span>
+<span id="cb38-6"><a href="#cb38-6" aria-hidden="true" tabindex="-1"></a>plt.ylabel(<span class="st">"MSE loss"</span>)</span>
+<span id="cb38-7"><a href="#cb38-7" aria-hidden="true" tabindex="-1"></a>plt.legend()</span>
+<span id="cb38-8"><a href="#cb38-8" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="te_autoencoder_files/figure-html/cell-21-output-1.png" class="img-fluid figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="el-espacio-latente-coloreado-por-te_type" class="level2">
+<h2 class="anchored" data-anchor-id="el-espacio-latente-coloreado-por-te_type">9 - el espacio latente, coloreado por te_type</h2>
+<p>Con el modelo ya entrenado, se pasa todo <code>X</code> (no solo train o val) para tener el panorama completo. <code>model.eval()</code> + <code>no_grad()</code> de nuevo, igual que en validación. <strong>te_tpye</strong> se utiliza para pintar los puntos, nunca tocó el entrenamiento.</p>
+<div id="e2b90368" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:58:09.599197Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:58:09.598974Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:58:09.639831Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:58:09.639003Z&quot;}}">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb39"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb39-2"><a href="#cb39-2" aria-hidden="true" tabindex="-1"></a>model.<span class="bu">eval</span>()</span>
+<span id="cb39-3"><a href="#cb39-3" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> torch.no_grad():</span>
+<span id="cb39-4"><a href="#cb39-4" aria-hidden="true" tabindex="-1"></a>    X_all_t <span class="op">=</span> torch.tensor(X, dtype<span class="op">=</span>torch.float32)</span>
+<span id="cb39-5"><a href="#cb39-5" aria-hidden="true" tabindex="-1"></a>    _, z_all <span class="op">=</span> model(X_all_t)</span>
+<span id="cb39-6"><a href="#cb39-6" aria-hidden="true" tabindex="-1"></a>z_all <span class="op">=</span> z_all.numpy()</span>
+<span id="cb39-7"><a href="#cb39-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb39-8"><a href="#cb39-8" aria-hidden="true" tabindex="-1"></a>plt.figure(figsize<span class="op">=</span>(<span class="dv">7</span>, <span class="dv">6</span>))</span>
+<span id="cb39-9"><a href="#cb39-9" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> te_type <span class="kw">in</span> te_type_macro.unique():</span>
+<span id="cb39-10"><a href="#cb39-10" aria-hidden="true" tabindex="-1"></a>    mask <span class="op">=</span> (te_type_macro <span class="op">==</span> te_type).values</span>
+<span id="cb39-11"><a href="#cb39-11" aria-hidden="true" tabindex="-1"></a>    plt.scatter(z_all[mask, <span class="dv">0</span>], z_all[mask, <span class="dv">1</span>], s<span class="op">=</span><span class="dv">5</span>, alpha<span class="op">=</span><span class="fl">0.5</span>, label<span class="op">=</span>te_type)</span>
+<span id="cb39-12"><a href="#cb39-12" aria-hidden="true" tabindex="-1"></a>plt.xlabel(<span class="st">"z1"</span>)</span>
+<span id="cb39-13"><a href="#cb39-13" aria-hidden="true" tabindex="-1"></a>plt.ylabel(<span class="st">"z2"</span>)</span>
+<span id="cb39-14"><a href="#cb39-14" aria-hidden="true" tabindex="-1"></a>plt.title(<span class="st">"Latent 2D - 3 clases macro"</span>)</span>
+<span id="cb39-15"><a href="#cb39-15" aria-hidden="true" tabindex="-1"></a>plt.legend(markerscale<span class="op">=</span><span class="dv">3</span>)</span>
+<span id="cb39-16"><a href="#cb39-16" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="te_autoencoder_files/figure-html/cell-22-output-1.png" class="img-fluid figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="bloque-10-solo-alu-coloreado-por-kimura_div-el-reloj-evolutivo" class="level2">
+<h2 class="anchored" data-anchor-id="bloque-10-solo-alu-coloreado-por-kimura_div-el-reloj-evolutivo">Bloque 10: solo Alu, coloreado por kimura_div (el “reloj evolutivo”)</h2>
+<p>Se filtra <code>AluJ</code>/<code>AluS</code>/<code>AluY</code> y se colora por la divergencia de kimura (kimura_div). En el plot el gradiente de color refleha si hay un “reloj” en el espacio latente, los puntos deberían ir cambiando de color de forma suave a lo largo de alguna dirección, no aparecer mezclados al azar.</p>
+<div id="cd0683d0" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:58:09.641397Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:58:09.641249Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:58:09.658215Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:58:09.657396Z&quot;}}" data-execution_count="22">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb40"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb40-1"><a href="#cb40-1" aria-hidden="true" tabindex="-1"></a>alu_mask <span class="op">=</span> te_df[<span class="st">"te_type"</span>].isin([<span class="st">"AluJ"</span>, <span class="st">"AluS"</span>, <span class="st">"AluY"</span>]).values</span>
+<span id="cb40-2"><a href="#cb40-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb40-3"><a href="#cb40-3" aria-hidden="true" tabindex="-1"></a>plt.figure(figsize<span class="op">=</span>(<span class="dv">7</span>, <span class="dv">6</span>))</span>
+<span id="cb40-4"><a href="#cb40-4" aria-hidden="true" tabindex="-1"></a>sc <span class="op">=</span> plt.scatter(</span>
+<span id="cb40-5"><a href="#cb40-5" aria-hidden="true" tabindex="-1"></a>    z_all[alu_mask, <span class="dv">0</span>], z_all[alu_mask, <span class="dv">1</span>],</span>
+<span id="cb40-6"><a href="#cb40-6" aria-hidden="true" tabindex="-1"></a>    c<span class="op">=</span>te_df.loc[alu_mask, <span class="st">"kimura_div"</span>], cmap<span class="op">=</span><span class="st">"viridis"</span>, s<span class="op">=</span><span class="dv">8</span>, alpha<span class="op">=</span><span class="fl">0.7</span>,</span>
+<span id="cb40-7"><a href="#cb40-7" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb40-8"><a href="#cb40-8" aria-hidden="true" tabindex="-1"></a>plt.colorbar(sc, label<span class="op">=</span><span class="st">"kimura_div"</span>)</span>
+<span id="cb40-9"><a href="#cb40-9" aria-hidden="true" tabindex="-1"></a>plt.xlabel(<span class="st">"z1"</span>)</span>
+<span id="cb40-10"><a href="#cb40-10" aria-hidden="true" tabindex="-1"></a>plt.ylabel(<span class="st">"z2"</span>)</span>
+<span id="cb40-11"><a href="#cb40-11" aria-hidden="true" tabindex="-1"></a>plt.title(<span class="st">"Espacio latente - solo Alu"</span>)</span>
+<span id="cb40-12"><a href="#cb40-12" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="te_autoencoder_files/figure-html/cell-23-output-1.png" class="img-fluid figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="función-para-entrenar-con-un-seed-dado" class="level2">
+<h2 class="anchored" data-anchor-id="función-para-entrenar-con-un-seed-dado">11 - función para entrenar con un seed dado</h2>
+<p>Empaqueta todo lo hecho hasta el momento (crear modelo, entrenar full-batch, extraer <code>z</code> para todo <code>X</code>) en una función parametrizada por <code>seed</code>. Devuelve <code>z_all</code> y el loss final de train, para poder comparar entre corridas.</p>
+<p>Verificación: Se corre con <code>seed=42</code> y se confirmamos que el loss final da ~0.000017, igual que en el Bloque 7 (se comprueba que empaquetar el codigo en una función no cambia el comportamiento).</p>
+<div id="2fb2b054" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:58:09.659907Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:58:09.659750Z&quot;,&quot;iopub.status.idle&quot;:&quot;2026-08-05T22:58:16.688835Z&quot;,&quot;shell.execute_reply&quot;:&quot;2026-08-05T22:58:16.688123Z&quot;}}" data-execution_count="1">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb41"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> train_and_get_latent(seed, n_epochs<span class="op">=</span><span class="dv">200</span>):</span>
+<span id="cb41-2"><a href="#cb41-2" aria-hidden="true" tabindex="-1"></a>    torch.manual_seed(seed)</span>
+<span id="cb41-3"><a href="#cb41-3" aria-hidden="true" tabindex="-1"></a>    model <span class="op">=</span> Autoencoder(input_dim<span class="op">=</span><span class="dv">256</span>, latent_dim<span class="op">=</span><span class="dv">2</span>)</span>
+<span id="cb41-4"><a href="#cb41-4" aria-hidden="true" tabindex="-1"></a>    criterion <span class="op">=</span> nn.MSELoss()</span>
+<span id="cb41-5"><a href="#cb41-5" aria-hidden="true" tabindex="-1"></a>    optimizer <span class="op">=</span> torch.optim.Adam(model.parameters(), lr<span class="op">=</span><span class="fl">1e-3</span>)</span>
+<span id="cb41-6"><a href="#cb41-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-7"><a href="#cb41-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> epoch <span class="kw">in</span> <span class="bu">range</span>(n_epochs):</span>
+<span id="cb41-8"><a href="#cb41-8" aria-hidden="true" tabindex="-1"></a>        model.train()</span>
+<span id="cb41-9"><a href="#cb41-9" aria-hidden="true" tabindex="-1"></a>        optimizer.zero_grad()</span>
+<span id="cb41-10"><a href="#cb41-10" aria-hidden="true" tabindex="-1"></a>        X_hat_train, _ <span class="op">=</span> model(X_train_t)</span>
+<span id="cb41-11"><a href="#cb41-11" aria-hidden="true" tabindex="-1"></a>        loss <span class="op">=</span> criterion(X_hat_train, X_train_t)</span>
+<span id="cb41-12"><a href="#cb41-12" aria-hidden="true" tabindex="-1"></a>        loss.backward()</span>
+<span id="cb41-13"><a href="#cb41-13" aria-hidden="true" tabindex="-1"></a>        optimizer.step()</span>
+<span id="cb41-14"><a href="#cb41-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-15"><a href="#cb41-15" aria-hidden="true" tabindex="-1"></a>    model.<span class="bu">eval</span>()</span>
+<span id="cb41-16"><a href="#cb41-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">with</span> torch.no_grad():</span>
+<span id="cb41-17"><a href="#cb41-17" aria-hidden="true" tabindex="-1"></a>        X_all_t <span class="op">=</span> torch.tensor(X, dtype<span class="op">=</span>torch.float32)</span>
+<span id="cb41-18"><a href="#cb41-18" aria-hidden="true" tabindex="-1"></a>        _, z_all_seed <span class="op">=</span> model(X_all_t)</span>
+<span id="cb41-19"><a href="#cb41-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-20"><a href="#cb41-20" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> z_all_seed.numpy(), loss.item()</span>
+<span id="cb41-21"><a href="#cb41-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-22"><a href="#cb41-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-23"><a href="#cb41-23" aria-hidden="true" tabindex="-1"></a><span class="co"># Verificación: mismo seed que antes, mismo loss final esperado</span></span>
+<span id="cb41-24"><a href="#cb41-24" aria-hidden="true" tabindex="-1"></a>z_check, loss_check <span class="op">=</span> train_and_get_latent(seed<span class="op">=</span><span class="dv">42</span>)</span>
+<span id="cb41-25"><a href="#cb41-25" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"loss final:"</span>, loss_check, <span class="st">"(esperado: ~0.000017)"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-error">
+<div class="ansi-escaped-output">
+<pre><span class="ansi-red-fg ansi-bold">---------------------------------------------------------------------------</span>
+
+<span class="ansi-red-fg ansi-bold">NameError</span>                                 Traceback (most recent call last)
+
+Cell <span class="ansi-green-fg ansi-bold">In[1], line 24</span>
+
+<span class="ansi-green-fg">     20</span>     <span style="font-weight:bold;color:rgb(0,135,0)">return</span> z_all_seed<span style="color:rgb(98,98,98)">.</span>numpy(), loss<span style="color:rgb(98,98,98)">.</span>item()
+
+<span class="ansi-green-fg">     23</span> <span style="font-style:italic;color:rgb(95,135,135)"># Verificación: mismo seed que antes, mismo loss final esperado</span>
+
+<span class="ansi-green-fg ansi-bold">---&gt; 24</span> z_check, loss_check <span style="color:rgb(98,98,98)">=</span> <span class="ansi-yellow-bg">train_and_get_latent</span><span class="ansi-yellow-bg">(</span><span class="ansi-yellow-bg">seed</span><span style="color:rgb(98,98,98)" class="ansi-yellow-bg">=</span><span style="color:rgb(98,98,98)" class="ansi-yellow-bg">42</span><span class="ansi-yellow-bg">)</span>
+
+<span class="ansi-green-fg">     25</span> <span style="color:rgb(0,135,0)">print</span>(<span style="color:rgb(175,0,0)">"</span><span style="color:rgb(175,0,0)">loss final:</span><span style="color:rgb(175,0,0)">"</span>, loss_check, <span style="color:rgb(175,0,0)">"</span><span style="color:rgb(175,0,0)">(esperado: ~0.000017)</span><span style="color:rgb(175,0,0)">"</span>)
+
+
+
+Cell <span class="ansi-green-fg ansi-bold">In[1], line 2</span>, in <span class="ansi-cyan-fg">train_and_get_latent</span><span class="ansi-blue-fg ansi-bold">(seed, n_epochs)</span>
+
+<span class="ansi-green-fg">      1</span> <span style="font-weight:bold;color:rgb(0,135,0)">def</span><span style="color:rgb(188,188,188)"> </span><span style="color:rgb(0,0,255)">train_and_get_latent</span>(seed, n_epochs<span style="color:rgb(98,98,98)">=</span><span style="color:rgb(98,98,98)">200</span>):
+
+<span class="ansi-green-fg ansi-bold">----&gt; 2</span>     <span class="ansi-yellow-bg">torch</span><span style="color:rgb(98,98,98)">.</span>manual_seed(seed)
+
+<span class="ansi-green-fg">      3</span>     model <span style="color:rgb(98,98,98)">=</span> Autoencoder(input_dim<span style="color:rgb(98,98,98)">=</span><span style="color:rgb(98,98,98)">256</span>, latent_dim<span style="color:rgb(98,98,98)">=</span><span style="color:rgb(98,98,98)">2</span>)
+
+<span class="ansi-green-fg">      4</span>     criterion <span style="color:rgb(98,98,98)">=</span> nn<span style="color:rgb(98,98,98)">.</span>MSELoss()
+
+
+
+<span class="ansi-red-fg ansi-bold">NameError</span>: name 'torch' is not defined</pre>
+</div>
+</div>
+</div>
+</section>
+<section id="comparar-4-seeds-lado-a-lado" class="level2">
+<h2 class="anchored" data-anchor-id="comparar-4-seeds-lado-a-lado">12 - comparar 4 seeds lado a lado</h2>
+<p>Se prueban diferentes seeds para comprobar visualmente si la separación y el comportamiento es consistente o cambia entre diferentes corridas.</p>
+<div id="0ef095c3" class="cell" data-quarto-private-1="{&quot;key&quot;:&quot;execution&quot;,&quot;value&quot;:{&quot;iopub.execute_input&quot;:&quot;2026-08-05T22:58:16.690580Z&quot;,&quot;iopub.status.busy&quot;:&quot;2026-08-05T22:58:16.690417Z&quot;}}">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb42"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb42-1"><a href="#cb42-1" aria-hidden="true" tabindex="-1"></a>seeds <span class="op">=</span> [<span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">42</span>, <span class="dv">123</span>]</span>
+<span id="cb42-2"><a href="#cb42-2" aria-hidden="true" tabindex="-1"></a>seed_results <span class="op">=</span> {}  <span class="co"># seed -&gt; (z_all, loss_final), para reutilizar sin reentrenar</span></span>
+<span id="cb42-3"><a href="#cb42-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb42-4"><a href="#cb42-4" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="bu">len</span>(seeds), figsize<span class="op">=</span>(<span class="dv">5</span> <span class="op">*</span> <span class="bu">len</span>(seeds), <span class="dv">5</span>))</span>
+<span id="cb42-5"><a href="#cb42-5" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax, seed <span class="kw">in</span> <span class="bu">zip</span>(axes, seeds):</span>
+<span id="cb42-6"><a href="#cb42-6" aria-hidden="true" tabindex="-1"></a>    z_seed, loss_seed <span class="op">=</span> train_and_get_latent(seed<span class="op">=</span>seed)</span>
+<span id="cb42-7"><a href="#cb42-7" aria-hidden="true" tabindex="-1"></a>    seed_results[seed] <span class="op">=</span> (z_seed, loss_seed)</span>
+<span id="cb42-8"><a href="#cb42-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> te_type <span class="kw">in</span> te_type_macro.unique():</span>
+<span id="cb42-9"><a href="#cb42-9" aria-hidden="true" tabindex="-1"></a>        mask <span class="op">=</span> (te_type_macro <span class="op">==</span> te_type).values</span>
+<span id="cb42-10"><a href="#cb42-10" aria-hidden="true" tabindex="-1"></a>        ax.scatter(z_seed[mask, <span class="dv">0</span>], z_seed[mask, <span class="dv">1</span>], s<span class="op">=</span><span class="dv">3</span>, alpha<span class="op">=</span><span class="fl">0.5</span>, label<span class="op">=</span>te_type)</span>
+<span id="cb42-11"><a href="#cb42-11" aria-hidden="true" tabindex="-1"></a>    ax.set_title(<span class="ss">f"seed=</span><span class="sc">{</span>seed<span class="sc">}</span><span class="ch">\n</span><span class="ss">loss=</span><span class="sc">{</span>loss_seed<span class="sc">:.6f}</span><span class="ss">"</span>)</span>
+<span id="cb42-12"><a href="#cb42-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb42-13"><a href="#cb42-13" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>].legend(markerscale<span class="op">=</span><span class="dv">3</span>)</span>
+<span id="cb42-14"><a href="#cb42-14" aria-hidden="true" tabindex="-1"></a>plt.tight_layout()</span>
+<span id="cb42-15"><a href="#cb42-15" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="te_autoencoder_files/figure-html/cell-25-output-1.png" class="img-fluid figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="el-reloj-evolutivo-kimura_div-probar-con-4-seeds-lado-a-lado" class="level2">
+<h2 class="anchored" data-anchor-id="el-reloj-evolutivo-kimura_div-probar-con-4-seeds-lado-a-lado">13 - el reloj evolutivo (kimura_div), probar con 4 seeds lado a lado</h2>
+<p>Mismo esquema que el Bloque 12, pero reutilizando <code>seed_results</code> (sin reentrenar) y con el filtro/colormap del Bloque 10, uno por panel.</p>
+<div id="63a7cef3" class="cell" data-execution_count="25">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb43"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a>alu_mask <span class="op">=</span> te_df[<span class="st">"te_type"</span>].isin([<span class="st">"AluJ"</span>, <span class="st">"AluS"</span>, <span class="st">"AluY"</span>]).values</span>
+<span id="cb43-2"><a href="#cb43-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb43-3"><a href="#cb43-3" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="bu">len</span>(seeds), figsize<span class="op">=</span>(<span class="dv">5</span> <span class="op">*</span> <span class="bu">len</span>(seeds), <span class="dv">5</span>))</span>
+<span id="cb43-4"><a href="#cb43-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb43-5"><a href="#cb43-5" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax, seed <span class="kw">in</span> <span class="bu">zip</span>(axes, seeds):</span>
+<span id="cb43-6"><a href="#cb43-6" aria-hidden="true" tabindex="-1"></a>    z_seed, loss_seed <span class="op">=</span> seed_results[seed]</span>
+<span id="cb43-7"><a href="#cb43-7" aria-hidden="true" tabindex="-1"></a>    sc <span class="op">=</span> ax.scatter(</span>
+<span id="cb43-8"><a href="#cb43-8" aria-hidden="true" tabindex="-1"></a>        z_seed[alu_mask, <span class="dv">0</span>], z_seed[alu_mask, <span class="dv">1</span>],</span>
+<span id="cb43-9"><a href="#cb43-9" aria-hidden="true" tabindex="-1"></a>        c<span class="op">=</span>te_df.loc[alu_mask, <span class="st">"kimura_div"</span>], cmap<span class="op">=</span><span class="st">"viridis"</span>, s<span class="op">=</span><span class="dv">6</span>, alpha<span class="op">=</span><span class="fl">0.7</span>,</span>
+<span id="cb43-10"><a href="#cb43-10" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb43-11"><a href="#cb43-11" aria-hidden="true" tabindex="-1"></a>    ax.set_title(<span class="ss">f"seed=</span><span class="sc">{</span>seed<span class="sc">}</span><span class="ss">"</span>)</span>
+<span id="cb43-12"><a href="#cb43-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb43-13"><a href="#cb43-13" aria-hidden="true" tabindex="-1"></a>fig.colorbar(sc, ax<span class="op">=</span>axes, label<span class="op">=</span><span class="st">"kimura_div"</span>, shrink<span class="op">=</span><span class="fl">0.8</span>)</span>
+<span id="cb43-14"><a href="#cb43-14" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="te_autoencoder_files/figure-html/cell-26-output-1.png" class="img-fluid figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="dataset-solo-alu" class="level2">
+<h2 class="anchored" data-anchor-id="dataset-solo-alu">14 - dataset solo-Alu</h2>
+<p>Se filtra el dataset solo para los transposones tipo Alu, <code>te_df</code>/<code>X</code> a <code>AluJ</code>/<code>AluS</code>/<code>AluY</code>, y se repite el split train/val (estratificado, igual criterio que antes) pero solo sobre este subconjunto. Este es un dataset nuevo e independiente.</p>
+<div id="2ce2e85a" class="cell" data-execution_count="26">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb44"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb44-1"><a href="#cb44-1" aria-hidden="true" tabindex="-1"></a>te_df_alu <span class="op">=</span> te_df.loc[alu_mask].reset_index(drop<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb44-2"><a href="#cb44-2" aria-hidden="true" tabindex="-1"></a>X_alu <span class="op">=</span> X[alu_mask]</span>
+<span id="cb44-3"><a href="#cb44-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb44-4"><a href="#cb44-4" aria-hidden="true" tabindex="-1"></a>X_train_alu, X_val_alu, df_train_alu, df_val_alu <span class="op">=</span> train_test_split(</span>
+<span id="cb44-5"><a href="#cb44-5" aria-hidden="true" tabindex="-1"></a>    X_alu, te_df_alu, test_size<span class="op">=</span><span class="fl">0.15</span>, stratify<span class="op">=</span>te_df_alu[<span class="st">"te_type"</span>], random_state<span class="op">=</span><span class="dv">42</span></span>
+<span id="cb44-6"><a href="#cb44-6" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb44-7"><a href="#cb44-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb44-8"><a href="#cb44-8" aria-hidden="true" tabindex="-1"></a>X_train_alu_t <span class="op">=</span> torch.tensor(X_train_alu, dtype<span class="op">=</span>torch.float32)</span>
+<span id="cb44-9"><a href="#cb44-9" aria-hidden="true" tabindex="-1"></a>X_val_alu_t <span class="op">=</span> torch.tensor(X_val_alu, dtype<span class="op">=</span>torch.float32)</span>
+<span id="cb44-10"><a href="#cb44-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb44-11"><a href="#cb44-11" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"X_alu:"</span>, X_alu.shape)</span>
+<span id="cb44-12"><a href="#cb44-12" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"X_train_alu:"</span>, X_train_alu_t.shape, <span class="st">" X_val_alu:"</span>, X_val_alu_t.shape)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>X_alu: (4896, 256)
+X_train_alu: torch.Size([4161, 256])  X_val_alu: torch.Size([735, 256])</code></pre>
+</div>
+</div>
+</section>
+<section id="parametrizar-train_and_get_latent" class="level2">
+<h2 class="anchored" data-anchor-id="parametrizar-train_and_get_latent">15 - parametrizar <code>train_and_get_latent</code></h2>
+<p>La función original usaba <code>X_train_t</code> y <code>X</code> directo de las variables globales. Esto funcionaba para el dataset completo, pero no se podíamo reusar para el subset de Alu. Ahora recibe <code>X_train_t</code> y <code>X_full</code> como argumentos explícitos.</p>
+<p>Verificación: se llama con los mismos argumentos que antes (<code>X_train_t</code>, <code>X</code> completos, <code>seed=42</code>) y se confirma que el loss sigue dando ~0.000017. Si el refactor no rompió nada, el resultado no debería cambiar.</p>
+<div id="104e21ff" class="cell" data-execution_count="27">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb46"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb46-1"><a href="#cb46-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> train_and_get_latent(seed, X_train_t, X_full, n_epochs<span class="op">=</span><span class="dv">200</span>):</span>
+<span id="cb46-2"><a href="#cb46-2" aria-hidden="true" tabindex="-1"></a>    torch.manual_seed(seed)</span>
+<span id="cb46-3"><a href="#cb46-3" aria-hidden="true" tabindex="-1"></a>    model <span class="op">=</span> Autoencoder(input_dim<span class="op">=</span>X_train_t.shape[<span class="dv">1</span>], latent_dim<span class="op">=</span><span class="dv">2</span>)</span>
+<span id="cb46-4"><a href="#cb46-4" aria-hidden="true" tabindex="-1"></a>    criterion <span class="op">=</span> nn.MSELoss()</span>
+<span id="cb46-5"><a href="#cb46-5" aria-hidden="true" tabindex="-1"></a>    optimizer <span class="op">=</span> torch.optim.Adam(model.parameters(), lr<span class="op">=</span><span class="fl">1e-3</span>)</span>
+<span id="cb46-6"><a href="#cb46-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-7"><a href="#cb46-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> epoch <span class="kw">in</span> <span class="bu">range</span>(n_epochs):</span>
+<span id="cb46-8"><a href="#cb46-8" aria-hidden="true" tabindex="-1"></a>        model.train()</span>
+<span id="cb46-9"><a href="#cb46-9" aria-hidden="true" tabindex="-1"></a>        optimizer.zero_grad()</span>
+<span id="cb46-10"><a href="#cb46-10" aria-hidden="true" tabindex="-1"></a>        X_hat_train, _ <span class="op">=</span> model(X_train_t)</span>
+<span id="cb46-11"><a href="#cb46-11" aria-hidden="true" tabindex="-1"></a>        loss <span class="op">=</span> criterion(X_hat_train, X_train_t)</span>
+<span id="cb46-12"><a href="#cb46-12" aria-hidden="true" tabindex="-1"></a>        loss.backward()</span>
+<span id="cb46-13"><a href="#cb46-13" aria-hidden="true" tabindex="-1"></a>        optimizer.step()</span>
+<span id="cb46-14"><a href="#cb46-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-15"><a href="#cb46-15" aria-hidden="true" tabindex="-1"></a>    model.<span class="bu">eval</span>()</span>
+<span id="cb46-16"><a href="#cb46-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">with</span> torch.no_grad():</span>
+<span id="cb46-17"><a href="#cb46-17" aria-hidden="true" tabindex="-1"></a>        X_full_t <span class="op">=</span> torch.tensor(X_full, dtype<span class="op">=</span>torch.float32)</span>
+<span id="cb46-18"><a href="#cb46-18" aria-hidden="true" tabindex="-1"></a>        _, z_full <span class="op">=</span> model(X_full_t)</span>
+<span id="cb46-19"><a href="#cb46-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-20"><a href="#cb46-20" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> z_full.numpy(), loss.item()</span>
+<span id="cb46-21"><a href="#cb46-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-22"><a href="#cb46-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-23"><a href="#cb46-23" aria-hidden="true" tabindex="-1"></a><span class="co"># Verificación: mismos argumentos que antes (dataset completo) -&gt; mismo loss esperado</span></span>
+<span id="cb46-24"><a href="#cb46-24" aria-hidden="true" tabindex="-1"></a>z_check, loss_check <span class="op">=</span> train_and_get_latent(seed<span class="op">=</span><span class="dv">42</span>, X_train_t<span class="op">=</span>X_train_t, X_full<span class="op">=</span>X)</span>
+<span id="cb46-25"><a href="#cb46-25" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"loss final:"</span>, loss_check, <span class="st">"(esperado: ~0.000017)"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>loss final: 1.6707372196833603e-05 (esperado: ~0.000017)</code></pre>
+</div>
+</div>
+</section>
+<section id="entrenar-alu-only-4-seeds-coloreado-por-kimura_div" class="level2">
+<h2 class="anchored" data-anchor-id="entrenar-alu-only-4-seeds-coloreado-por-kimura_div">16 - entrenar Alu-only, 4 seeds, coloreado por kimura_div</h2>
+<div id="2464c300" class="cell" data-execution_count="28">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb48"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb48-1"><a href="#cb48-1" aria-hidden="true" tabindex="-1"></a>seed_results_alu <span class="op">=</span> {}</span>
+<span id="cb48-2"><a href="#cb48-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb48-3"><a href="#cb48-3" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="bu">len</span>(seeds), figsize<span class="op">=</span>(<span class="dv">5</span> <span class="op">*</span> <span class="bu">len</span>(seeds), <span class="dv">5</span>))</span>
+<span id="cb48-4"><a href="#cb48-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb48-5"><a href="#cb48-5" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax, seed <span class="kw">in</span> <span class="bu">zip</span>(axes, seeds):</span>
+<span id="cb48-6"><a href="#cb48-6" aria-hidden="true" tabindex="-1"></a>    z_seed, loss_seed <span class="op">=</span> train_and_get_latent(seed<span class="op">=</span>seed, X_train_t<span class="op">=</span>X_train_alu_t, X_full<span class="op">=</span>X_alu)</span>
+<span id="cb48-7"><a href="#cb48-7" aria-hidden="true" tabindex="-1"></a>    seed_results_alu[seed] <span class="op">=</span> (z_seed, loss_seed)</span>
+<span id="cb48-8"><a href="#cb48-8" aria-hidden="true" tabindex="-1"></a>    sc <span class="op">=</span> ax.scatter(</span>
+<span id="cb48-9"><a href="#cb48-9" aria-hidden="true" tabindex="-1"></a>        z_seed[:, <span class="dv">0</span>], z_seed[:, <span class="dv">1</span>],</span>
+<span id="cb48-10"><a href="#cb48-10" aria-hidden="true" tabindex="-1"></a>        c<span class="op">=</span>te_df_alu[<span class="st">"kimura_div"</span>], cmap<span class="op">=</span><span class="st">"viridis"</span>, s<span class="op">=</span><span class="dv">6</span>, alpha<span class="op">=</span><span class="fl">0.7</span>,</span>
+<span id="cb48-11"><a href="#cb48-11" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb48-12"><a href="#cb48-12" aria-hidden="true" tabindex="-1"></a>    ax.set_title(<span class="ss">f"seed=</span><span class="sc">{</span>seed<span class="sc">}</span><span class="ch">\n</span><span class="ss">loss=</span><span class="sc">{</span>loss_seed<span class="sc">:.6f}</span><span class="ss">"</span>)</span>
+<span id="cb48-13"><a href="#cb48-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb48-14"><a href="#cb48-14" aria-hidden="true" tabindex="-1"></a>fig.colorbar(sc, ax<span class="op">=</span>axes, label<span class="op">=</span><span class="st">"kimura_div"</span>, shrink<span class="op">=</span><span class="fl">0.8</span>)</span>
+<span id="cb48-15"><a href="#cb48-15" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="te_autoencoder_files/figure-html/cell-29-output-1.png" class="img-fluid figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="parametrizar-train_and_get_latent-con-latent_dim" class="level2">
+<h2 class="anchored" data-anchor-id="parametrizar-train_and_get_latent-con-latent_dim">17 - parametrizar <code>train_and_get_latent</code> con <code>latent_dim</code></h2>
+<p>Hasta ahora <code>latent_dim=2</code> estaba fijo adentro de la función (<code>Autoencoder(input_dim=X_train_t.shape[1], latent_dim=2)</code>). Ahora se prueba sacarlo afuera como argumento explícito para poder pedir un cuello de botella más ancho (ej. 4 dimensiones) sin reescribir la función cada vez.</p>
+<p>Verificación: llamar con <code>latent_dim=2</code> (el valor anterior) y el mismo <code>seed=42</code>, se espera que el loss final siga dando ~0.000017, igual que en el en la sección 15. Si da lo mismo, el refactor no cambió el comportamiento default.</p>
+<div id="0c88728b" class="cell" data-execution_count="29">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb49"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb49-1"><a href="#cb49-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> train_and_get_latent(seed, X_train_t, X_full, latent_dim, n_epochs<span class="op">=</span><span class="dv">200</span>):</span>
+<span id="cb49-2"><a href="#cb49-2" aria-hidden="true" tabindex="-1"></a>    torch.manual_seed(seed)</span>
+<span id="cb49-3"><a href="#cb49-3" aria-hidden="true" tabindex="-1"></a>    model <span class="op">=</span> Autoencoder(input_dim<span class="op">=</span>X_train_t.shape[<span class="dv">1</span>], latent_dim<span class="op">=</span>latent_dim)</span>
+<span id="cb49-4"><a href="#cb49-4" aria-hidden="true" tabindex="-1"></a>    criterion <span class="op">=</span> nn.MSELoss()</span>
+<span id="cb49-5"><a href="#cb49-5" aria-hidden="true" tabindex="-1"></a>    optimizer <span class="op">=</span> torch.optim.Adam(model.parameters(), lr<span class="op">=</span><span class="fl">1e-3</span>)</span>
+<span id="cb49-6"><a href="#cb49-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb49-7"><a href="#cb49-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> epoch <span class="kw">in</span> <span class="bu">range</span>(n_epochs):</span>
+<span id="cb49-8"><a href="#cb49-8" aria-hidden="true" tabindex="-1"></a>        model.train()</span>
+<span id="cb49-9"><a href="#cb49-9" aria-hidden="true" tabindex="-1"></a>        optimizer.zero_grad()</span>
+<span id="cb49-10"><a href="#cb49-10" aria-hidden="true" tabindex="-1"></a>        X_hat_train, _ <span class="op">=</span> model(X_train_t)</span>
+<span id="cb49-11"><a href="#cb49-11" aria-hidden="true" tabindex="-1"></a>        loss <span class="op">=</span> criterion(X_hat_train, X_train_t)</span>
+<span id="cb49-12"><a href="#cb49-12" aria-hidden="true" tabindex="-1"></a>        loss.backward()</span>
+<span id="cb49-13"><a href="#cb49-13" aria-hidden="true" tabindex="-1"></a>        optimizer.step()</span>
+<span id="cb49-14"><a href="#cb49-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb49-15"><a href="#cb49-15" aria-hidden="true" tabindex="-1"></a>    model.<span class="bu">eval</span>()</span>
+<span id="cb49-16"><a href="#cb49-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">with</span> torch.no_grad():</span>
+<span id="cb49-17"><a href="#cb49-17" aria-hidden="true" tabindex="-1"></a>        X_full_t <span class="op">=</span> torch.tensor(X_full, dtype<span class="op">=</span>torch.float32)</span>
+<span id="cb49-18"><a href="#cb49-18" aria-hidden="true" tabindex="-1"></a>        _, z_full <span class="op">=</span> model(X_full_t)</span>
+<span id="cb49-19"><a href="#cb49-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb49-20"><a href="#cb49-20" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> z_full.numpy(), loss.item()</span>
+<span id="cb49-21"><a href="#cb49-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb49-22"><a href="#cb49-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb49-23"><a href="#cb49-23" aria-hidden="true" tabindex="-1"></a><span class="co"># Verificación: mismos argumentos que antes + latent_dim=2 explícito -&gt; mismo loss esperado</span></span>
+<span id="cb49-24"><a href="#cb49-24" aria-hidden="true" tabindex="-1"></a>z_check, loss_check <span class="op">=</span> train_and_get_latent(seed<span class="op">=</span><span class="dv">42</span>, X_train_t<span class="op">=</span>X_train_t, X_full<span class="op">=</span>X, latent_dim<span class="op">=</span><span class="dv">2</span>)</span>
+<span id="cb49-25"><a href="#cb49-25" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"loss final:"</span>, loss_check, <span class="st">"(esperado: ~0.000017)"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>loss final: 1.6707372196833603e-05 (esperado: ~0.000017)</code></pre>
+</div>
+</div>
+</section>
+<section id="dataset-completo-con-latent_dim4-4-seeds" class="level2">
+<h2 class="anchored" data-anchor-id="dataset-completo-con-latent_dim4-4-seeds">18 - dataset completo con <code>latent_dim=4</code>, 4 seeds</h2>
+<p>Mismo esquema que la sección 12 (dataset completo, mismos 4 seeds), pero pidiéndole al autoencoder un cuello de botella de 4 dimensiones en vez de 2. Se espera que aumentar el espacio latente permita a la red “aprender” más información de los datosy en consecuiencia permita una mejor separación entre <code>te_type</code> para no queden tan superpuestos los datos como en la sección 9.</p>
+<div id="a183bd02" class="cell" data-execution_count="30">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb51"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb51-1"><a href="#cb51-1" aria-hidden="true" tabindex="-1"></a>seed_results_4d <span class="op">=</span> {}  <span class="co"># seed -&gt; (z_all, loss_final), latent_dim=4, dataset completo</span></span>
+<span id="cb51-2"><a href="#cb51-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb51-3"><a href="#cb51-3" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> seed <span class="kw">in</span> seeds:</span>
+<span id="cb51-4"><a href="#cb51-4" aria-hidden="true" tabindex="-1"></a>    z_seed, loss_seed <span class="op">=</span> train_and_get_latent(</span>
+<span id="cb51-5"><a href="#cb51-5" aria-hidden="true" tabindex="-1"></a>        seed<span class="op">=</span>seed, X_train_t<span class="op">=</span>X_train_t, X_full<span class="op">=</span>X, latent_dim<span class="op">=</span><span class="dv">4</span></span>
+<span id="cb51-6"><a href="#cb51-6" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb51-7"><a href="#cb51-7" aria-hidden="true" tabindex="-1"></a>    seed_results_4d[seed] <span class="op">=</span> (z_seed, loss_seed)</span>
+<span id="cb51-8"><a href="#cb51-8" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"seed=</span><span class="sc">{</span>seed<span class="sc">}</span><span class="ss"> loss=</span><span class="sc">{</span>loss_seed<span class="sc">:.6f}</span><span class="ss"> z.shape=</span><span class="sc">{</span>z_seed<span class="sc">.</span>shape<span class="sc">}</span><span class="ss">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>seed=0 loss=0.000016 z.shape=(14081, 4)
+seed=1 loss=0.000017 z.shape=(14081, 4)
+seed=42 loss=0.000017 z.shape=(14081, 4)
+seed=123 loss=0.000017 z.shape=(14081, 4)</code></pre>
+</div>
+</div>
+</section>
+<section id="visualizar-el-latente-4d-dataset-completo-con-pca-a-2d" class="level2">
+<h2 class="anchored" data-anchor-id="visualizar-el-latente-4d-dataset-completo-con-pca-a-2d">19 - visualizar el latente 4D (dataset completo) con PCA a 2D</h2>
+<p>Con <code>latent_dim=4</code>, cada fila de <code>z</code> tiene 4 números, entonces ya no entra en un scatter de 2 ejes. Se utiliza PCA para proyectar esas 4 columnas a las 2 direcciones de mayor varianza. Posteriormente para poder graficar se utiliza <code>PCA(n_components=2).fit_transform(z)</code> mira únicamente <code>z</code> (no se le pasa <code>te_type</code> ni <code>kimura_div</code>), así que sigue siendo no supervisado (no se cuela ninguna etiqueta en el proceso, solo se usa para aplastar 4D a 2D antes de graficar). El resultado es un array <code>(n, 2)</code>: columna 0 = PC1 (la dirección que más varianza explica), columna 1 = PC2.</p>
+<div id="20fba95f" class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb53"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb53-1"><a href="#cb53-1" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-2"><a href="#cb53-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-3"><a href="#cb53-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> sklearn.decomposition <span class="im">import</span> PCA</span>
+<span id="cb53-4"><a href="#cb53-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-5"><a href="#cb53-5" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="bu">len</span>(seeds), figsize<span class="op">=</span>(<span class="dv">5</span> <span class="op">*</span> <span class="bu">len</span>(seeds), <span class="dv">5</span>))</span>
+<span id="cb53-6"><a href="#cb53-6" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax, seed <span class="kw">in</span> <span class="bu">zip</span>(axes, seeds):</span>
+<span id="cb53-7"><a href="#cb53-7" aria-hidden="true" tabindex="-1"></a>    z_seed, loss_seed <span class="op">=</span> seed_results_4d[seed]</span>
+<span id="cb53-8"><a href="#cb53-8" aria-hidden="true" tabindex="-1"></a>    z_pca <span class="op">=</span> PCA(n_components<span class="op">=</span><span class="dv">2</span>, random_state<span class="op">=</span><span class="dv">42</span>).fit_transform(z_seed)</span>
+<span id="cb53-9"><a href="#cb53-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> te_type <span class="kw">in</span> te_type_macro.unique():</span>
+<span id="cb53-10"><a href="#cb53-10" aria-hidden="true" tabindex="-1"></a>        mask <span class="op">=</span> (te_type_macro <span class="op">==</span> te_type).values</span>
+<span id="cb53-11"><a href="#cb53-11" aria-hidden="true" tabindex="-1"></a>        ax.scatter(z_pca[mask, <span class="dv">0</span>], z_pca[mask, <span class="dv">1</span>], s<span class="op">=</span><span class="dv">3</span>, alpha<span class="op">=</span><span class="fl">0.5</span>, label<span class="op">=</span>te_type)</span>
+<span id="cb53-12"><a href="#cb53-12" aria-hidden="true" tabindex="-1"></a>    ax.set_title(<span class="ss">f"seed=</span><span class="sc">{</span>seed<span class="sc">}</span><span class="ch">\n</span><span class="ss">loss=</span><span class="sc">{</span>loss_seed<span class="sc">:.6f}</span><span class="ss">"</span>)</span>
+<span id="cb53-13"><a href="#cb53-13" aria-hidden="true" tabindex="-1"></a>    ax.set_xlabel(<span class="st">"PC1 de z"</span>)</span>
+<span id="cb53-14"><a href="#cb53-14" aria-hidden="true" tabindex="-1"></a>    ax.set_ylabel(<span class="st">"PC2 de z"</span>)</span>
+<span id="cb53-15"><a href="#cb53-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-16"><a href="#cb53-16" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>].legend(markerscale<span class="op">=</span><span class="dv">3</span>)</span>
+<span id="cb53-17"><a href="#cb53-17" aria-hidden="true" tabindex="-1"></a>plt.suptitle(<span class="st">"latent_dim=4, PCA a 2D, 3 clases macro"</span>)</span>
+<span id="cb53-18"><a href="#cb53-18" aria-hidden="true" tabindex="-1"></a>plt.tight_layout()</span>
+<span id="cb53-19"><a href="#cb53-19" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="te_autoencoder_files/figure-html/cell-32-output-1.png" class="img-fluid figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="alu-only-con-latent_dim4-4-seeds" class="level2">
+<h2 class="anchored" data-anchor-id="alu-only-con-latent_dim4-4-seeds">20 - Alu-only con <code>latent_dim=4</code>, 4 seeds</h2>
+<p>Mismo esquema que la sección 16, pero con <code>latent_dim=4</code> en vez de 2.</p>
+<div id="1f9df6f4" class="cell" data-execution_count="32">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb54"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb54-1"><a href="#cb54-1" aria-hidden="true" tabindex="-1"></a>seed_results_alu_4d <span class="op">=</span> {}  <span class="co"># seed -&gt; (z_all, loss_final), latent_dim=4, solo Alu</span></span>
+<span id="cb54-2"><a href="#cb54-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb54-3"><a href="#cb54-3" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> seed <span class="kw">in</span> seeds:</span>
+<span id="cb54-4"><a href="#cb54-4" aria-hidden="true" tabindex="-1"></a>    z_seed, loss_seed <span class="op">=</span> train_and_get_latent(</span>
+<span id="cb54-5"><a href="#cb54-5" aria-hidden="true" tabindex="-1"></a>        seed<span class="op">=</span>seed, X_train_t<span class="op">=</span>X_train_alu_t, X_full<span class="op">=</span>X_alu, latent_dim<span class="op">=</span><span class="dv">4</span></span>
+<span id="cb54-6"><a href="#cb54-6" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb54-7"><a href="#cb54-7" aria-hidden="true" tabindex="-1"></a>    seed_results_alu_4d[seed] <span class="op">=</span> (z_seed, loss_seed)</span>
+<span id="cb54-8"><a href="#cb54-8" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"seed=</span><span class="sc">{</span>seed<span class="sc">}</span><span class="ss"> loss=</span><span class="sc">{</span>loss_seed<span class="sc">:.6f}</span><span class="ss"> z.shape=</span><span class="sc">{</span>z_seed<span class="sc">.</span>shape<span class="sc">}</span><span class="ss">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>seed=0 loss=0.000013 z.shape=(4896, 4)
+seed=1 loss=0.000013 z.shape=(4896, 4)
+seed=42 loss=0.000013 z.shape=(4896, 4)
+seed=123 loss=0.000013 z.shape=(4896, 4)</code></pre>
+</div>
+</div>
+</section>
+<section id="visualizar-el-latente-4d-alu-only-con-pca-a-2d" class="level2">
+<h2 class="anchored" data-anchor-id="visualizar-el-latente-4d-alu-only-con-pca-a-2d">21 - visualizar el latente 4D (Alu-only) con PCA a 2D</h2>
+<p>Misma idea de PCA de la sección 19, ahora sobre el latente entrenado solo con Alu, coloreado por <code>kimura_div</code> (el reloj evolutivo).</p>
+<div id="1beb243c" class="cell" data-execution_count="33">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb56"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb56-1"><a href="#cb56-1" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="bu">len</span>(seeds), figsize<span class="op">=</span>(<span class="dv">5</span> <span class="op">*</span> <span class="bu">len</span>(seeds), <span class="dv">5</span>))</span>
+<span id="cb56-2"><a href="#cb56-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb56-3"><a href="#cb56-3" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> ax, seed <span class="kw">in</span> <span class="bu">zip</span>(axes, seeds):</span>
+<span id="cb56-4"><a href="#cb56-4" aria-hidden="true" tabindex="-1"></a>    z_seed, loss_seed <span class="op">=</span> seed_results_alu_4d[seed]</span>
+<span id="cb56-5"><a href="#cb56-5" aria-hidden="true" tabindex="-1"></a>    z_pca <span class="op">=</span> PCA(n_components<span class="op">=</span><span class="dv">2</span>, random_state<span class="op">=</span><span class="dv">42</span>).fit_transform(z_seed)</span>
+<span id="cb56-6"><a href="#cb56-6" aria-hidden="true" tabindex="-1"></a>    sc <span class="op">=</span> ax.scatter(</span>
+<span id="cb56-7"><a href="#cb56-7" aria-hidden="true" tabindex="-1"></a>        z_pca[:, <span class="dv">0</span>], z_pca[:, <span class="dv">1</span>],</span>
+<span id="cb56-8"><a href="#cb56-8" aria-hidden="true" tabindex="-1"></a>        c<span class="op">=</span>te_df_alu[<span class="st">"kimura_div"</span>], cmap<span class="op">=</span><span class="st">"viridis"</span>, s<span class="op">=</span><span class="dv">6</span>, alpha<span class="op">=</span><span class="fl">0.7</span>,</span>
+<span id="cb56-9"><a href="#cb56-9" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb56-10"><a href="#cb56-10" aria-hidden="true" tabindex="-1"></a>    ax.set_title(<span class="ss">f"seed=</span><span class="sc">{</span>seed<span class="sc">}</span><span class="ch">\n</span><span class="ss">loss=</span><span class="sc">{</span>loss_seed<span class="sc">:.6f}</span><span class="ss">"</span>)</span>
+<span id="cb56-11"><a href="#cb56-11" aria-hidden="true" tabindex="-1"></a>    ax.set_xlabel(<span class="st">"PC1 de z"</span>)</span>
+<span id="cb56-12"><a href="#cb56-12" aria-hidden="true" tabindex="-1"></a>    ax.set_ylabel(<span class="st">"PC2 de z"</span>)</span>
+<span id="cb56-13"><a href="#cb56-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb56-14"><a href="#cb56-14" aria-hidden="true" tabindex="-1"></a>fig.colorbar(sc, ax<span class="op">=</span>axes, label<span class="op">=</span><span class="st">"kimura_div"</span>, shrink<span class="op">=</span><span class="fl">0.8</span>)</span>
+<span id="cb56-15"><a href="#cb56-15" aria-hidden="true" tabindex="-1"></a>plt.suptitle(<span class="st">"Alu-only, latent_dim=4, proyectado a 2D con PCA"</span>)</span>
+<span id="cb56-16"><a href="#cb56-16" aria-hidden="true" tabindex="-1"></a>plt.show()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="te_autoencoder_files/figure-html/cell-34-output-1.png" class="img-fluid figure-img"></p>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="latent_dim4-mejora-las-dos-cosas-comparación-numérica" class="level2">
+<h2 class="anchored" data-anchor-id="latent_dim4-mejora-las-dos-cosas-comparación-numérica">22 - latent_dim=4 mejora las dos cosas? — comparación numérica</h2>
+<p>Para tener una estimación más confiable que la simple estimación “a ojo” en los scatter de PCA, en la cual puede ser dificil distinguir si 4 dimensiones separa mejor que 2, se comparan dos métricas, una por pregunta de investigación:</p>
+<ul>
+<li><strong>Separación entre grupos (RQ1)</strong> — <code>silhouette_score(X, labels)</code> de <code>sklearn.metrics</code>: para cada punto mide qué tan cerca está de los puntos de su propio grupo comparado con el grupo vecino más cercano, y promedia sobre todos los puntos. Va de -1 (grupos mezclados) a 1 (grupos bien separados). Se utiliza <code>z</code> (2D o 4D, sin reducir con PCA — silhouette no necesita 2D para graficar) y <code>te_type</code> como <code>labels</code>. Sigue siendo validación, no entrenamiento: <code>te_type</code> nunca entra en <code>X</code>, solo se usa acá para medir el modelo ya entrenado.</li>
+<li><strong>Reloj evolutivo Alu (RQ2)</strong> — <code>spearmanr(a, b)</code> de <code>scipy.stats</code>: correlación de Spearman, mide asociación monótona (no necesariamente lineal) entre dos variables, devuelve <code>(rho, p_value)</code>. Se calcula entre <code>kimura_div</code> y el PC1 de <code>z</code> (la dirección de mayor varianza del latente). Se utiliza <code>abs(rho)</code> porque el signo de PC1 es arbitrario y depende de la inicialización aleatoria, lo que importa es qué tan fuerte es la asociación, no su signo.</li>
+</ul>
+<div id="bbe2831b" class="cell" data-execution_count="35">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb57"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb57-1"><a href="#cb57-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> sklearn.metrics <span class="im">import</span> silhouette_score</span>
+<span id="cb57-2"><a href="#cb57-2" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> scipy.stats <span class="im">import</span> spearmanr</span>
+<span id="cb57-3"><a href="#cb57-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb57-4"><a href="#cb57-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb57-5"><a href="#cb57-5" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> silhouette_by_seed(seed_results, labels):</span>
+<span id="cb57-6"><a href="#cb57-6" aria-hidden="true" tabindex="-1"></a>    rows <span class="op">=</span> []</span>
+<span id="cb57-7"><a href="#cb57-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> seed, (z_seed, loss_seed) <span class="kw">in</span> seed_results.items():</span>
+<span id="cb57-8"><a href="#cb57-8" aria-hidden="true" tabindex="-1"></a>        sil <span class="op">=</span> silhouette_score(z_seed, labels)</span>
+<span id="cb57-9"><a href="#cb57-9" aria-hidden="true" tabindex="-1"></a>        rows.append({<span class="st">"seed"</span>: seed, <span class="st">"loss"</span>: loss_seed, <span class="st">"silhouette_te_type"</span>: sil})</span>
+<span id="cb57-10"><a href="#cb57-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> pd.DataFrame(rows)</span>
+<span id="cb57-11"><a href="#cb57-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb57-12"><a href="#cb57-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb57-13"><a href="#cb57-13" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> spearman_by_seed(seed_results, kimura):</span>
+<span id="cb57-14"><a href="#cb57-14" aria-hidden="true" tabindex="-1"></a>    rows <span class="op">=</span> []</span>
+<span id="cb57-15"><a href="#cb57-15" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> seed, (z_seed, loss_seed) <span class="kw">in</span> seed_results.items():</span>
+<span id="cb57-16"><a href="#cb57-16" aria-hidden="true" tabindex="-1"></a>        pc1 <span class="op">=</span> PCA(n_components<span class="op">=</span><span class="dv">1</span>, random_state<span class="op">=</span><span class="dv">42</span>).fit_transform(z_seed).ravel()</span>
+<span id="cb57-17"><a href="#cb57-17" aria-hidden="true" tabindex="-1"></a>        rho, pval <span class="op">=</span> spearmanr(pc1, kimura)</span>
+<span id="cb57-18"><a href="#cb57-18" aria-hidden="true" tabindex="-1"></a>        rows.append({<span class="st">"seed"</span>: seed, <span class="st">"loss"</span>: loss_seed, <span class="st">"abs_spearman_rho"</span>: <span class="bu">abs</span>(rho), <span class="st">"p_value"</span>: pval})</span>
+<span id="cb57-19"><a href="#cb57-19" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> pd.DataFrame(rows)</span>
+<span id="cb57-20"><a href="#cb57-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb57-21"><a href="#cb57-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb57-22"><a href="#cb57-22" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"--- RQ1: separación entre grupos (silhouette, dataset completo) ---"</span>)</span>
+<span id="cb57-23"><a href="#cb57-23" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"latent_dim=2:"</span>)</span>
+<span id="cb57-24"><a href="#cb57-24" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(silhouette_by_seed(seed_results, te_type_macro))</span>
+<span id="cb57-25"><a href="#cb57-25" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>()</span>
+<span id="cb57-26"><a href="#cb57-26" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"latent_dim=4:"</span>)</span>
+<span id="cb57-27"><a href="#cb57-27" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(silhouette_by_seed(seed_results_4d, te_type_macro))</span>
+<span id="cb57-28"><a href="#cb57-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb57-29"><a href="#cb57-29" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>()</span>
+<span id="cb57-30"><a href="#cb57-30" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"--- RQ2: reloj evolutivo Alu (Spearman vs kimura_div) ---"</span>)</span>
+<span id="cb57-31"><a href="#cb57-31" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"latent_dim=2:"</span>)</span>
+<span id="cb57-32"><a href="#cb57-32" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(spearman_by_seed(seed_results_alu, te_df_alu[<span class="st">"kimura_div"</span>]))</span>
+<span id="cb57-33"><a href="#cb57-33" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>()</span>
+<span id="cb57-34"><a href="#cb57-34" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"latent_dim=4:"</span>)</span>
+<span id="cb57-35"><a href="#cb57-35" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(spearman_by_seed(seed_results_alu_4d, te_df_alu[<span class="st">"kimura_div"</span>]))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>--- RQ1: separación entre grupos (silhouette, dataset completo) ---
+latent_dim=2:
+   seed      loss  silhouette_te_type
+0     0  0.000017            0.325297
+1     1  0.000017            0.076025
+2    42  0.000017            0.155392
+3   123  0.000017            0.159798
+
+latent_dim=4:
+   seed      loss  silhouette_te_type
+0     0  0.000016            0.431578
+1     1  0.000017            0.308768
+2    42  0.000017            0.322814
+3   123  0.000017            0.310238
+
+--- RQ2: reloj evolutivo Alu (Spearman vs kimura_div) ---
+latent_dim=2:
+   seed      loss  abs_spearman_rho       p_value
+0     0  0.000013          0.064746  5.788116e-06
+1     1  0.000013          0.724694  0.000000e+00
+2    42  0.000013          0.285374  2.123564e-92
+3   123  0.000013          0.170232  3.728777e-33
+
+latent_dim=4:
+   seed      loss  abs_spearman_rho        p_value
+0     0  0.000013          0.340687  2.578975e-133
+1     1  0.000013          0.609573   0.000000e+00
+2    42  0.000013          0.305225  4.427402e-106
+3   123  0.000013          0.438565  2.535089e-229</code></pre>
+</div>
+</div>
+</section>
+<section id="conclusiones" class="level2">
+<h2 class="anchored" data-anchor-id="conclusiones">23 - Conclusiones</h2>
+<p>En el presente trabajo se intentó entrenar una red con la arquitectura Autoencoder a partir de secuencias de 3 tipos de transposones diferentes (Alu, LINE, DNA) con el objetivo de ver si esta misma podría ser capaz de aprender la diferencia entre los diferentes tipos, y particularmente dentro de subgrupos de transposones Alu (AluJ / S / Y) que aprenda la evolución propia de estos transposones AluS (más antiguo) -&gt; AluS -&gt; AluY (más joven). Si bien es cierto que no se “forzó” a la red o se la entrenó puntualmente para que aprenda a diferenciar los tipos de transposones o su reloj evolutivo, se esperaba que esta capacidad surja como una propiedad emergente del aprendizaje. Se tomaron algunas decisiones a lo largo del estudio como hacer un encoding de las secuencias utilizando k-mers = 4. En primera instancia se probó con un espacio latente de dos dimensiones, si bien en algunos plots de la seccion 12 se observó una apreciable distinción, sobre todo de los transposones Alu del resto, también es cierto destacar que la separación varía de acuerdo al tipo de seed utilizada, por lo que la inicialización juega un paper importante, siendo muy “dependientes” de como se haya inicializado la red los resultados conseguidos. A su vez, para los Alus ya sea utilizando la red entrenada de forma general con todos los transposones (sección 13) o solamente con Alus propios (sección 16), no se logra observar ninguna apreciable distinción que siga el reloj molecular propio de este tipo de transposones. Es por eso que, buscando que la red pueda aprender y captar más contexto y dimensiones con información biológica se amplio el espacio latente a 4 dimensiones. Si se observan los gráficos de la sección 19, se aprecia mejor la separación entre los diferentes tipos de transposones sobre todo de Alus respecto a Line y DNA. Se puede inferir entonces que utilizar un espacio latente de dimension 4, mejora respecto a utilizar 2. Esta afirmación a priori visual, se confirma con los datos analizados en la sección 22, donde independientemente de la semilla utilizada la silhouette aumenta cuando se pasa de 2 a 4 dimensiones en el espacio latente. A pesar de los resultados obtenidos, se puede deducir que la red no logra captar completamente la diferencia entre los tipos de transposones, sobre todo al observar la “poca” separación de DNA y LINE. Esto puede deberse a la naturaleza repetitiva de los transposones y que sus diferencias pueden ser tan sutiles que a la red le cueste captarlas o aprenderlas como efecto emergente del entrenamiento. A su vez podría replantearse el diseño inicial del experimento para ver si pueden mejorarse las condiciones para una mejor performance de la red.</p>
+</section>
+
+</main>
+<!-- /main column -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+</div> <!-- /content -->
+
+
+
+
+</body></html>
